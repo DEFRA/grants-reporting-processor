@@ -51,7 +51,11 @@ services:
     environment:
       PORT: 3001
       NODE_ENV: development
+      LOG_FORMAT: ecs
       MONGO_URI: mongodb://mongodb:27017/
+      AWS_ENDPOINT_URL: http://floci:4566
+      CONFIG_QUEUE_URL: http://floci:4566/000000000000/config-queue
+      FEATURE_QUEUE_URL: http://floci:4566/000000000000/feature-queue.fifo
     networks:
       - cdp-tenant
     volumes:

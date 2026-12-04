@@ -13,6 +13,11 @@ import { requestTracing } from '#/plugins/request-tracing.js'
 import { metrics } from '@defra/cdp-metrics'
 import { stsClientPlugin } from '@defra/grants-config-utils/sts-client-plugin'
 
+import {
+  startConfigMessageSubscriber,
+  stopConfigMessageSubscriber
+} from '#/messaging/inbound/config-message-queue-subscriber.js'
+
 export async function createServer() {
   const server = Hapi.server({
     host: config.get('host'),
@@ -61,6 +66,14 @@ export async function createServer() {
     sharepoint,
     router
   ])
+
+  server.events.on('start', async () => {
+    startConfigMessageSubscriber()
+  })
+
+  server.events.on('stop', async () => {
+    await stopConfigMessageSubscriber()
+  })
 
   return server
 }
