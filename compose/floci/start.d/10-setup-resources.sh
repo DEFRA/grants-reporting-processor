@@ -4,4 +4,5 @@
 #aws s3 mb s3://my-bucket
 
 # SQS queues
-#aws sqs create-queue --queue-name my-queue
+aws sqs create-queue --queue-name config-queue
+aws sqs create-queue --queue-name feature-queue.fifo --attributes FifoQueue=true
