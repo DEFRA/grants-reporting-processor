@@ -138,6 +138,12 @@ export const config = convict({
       }
     },
     sqs: {
+      configQueueUrl: {
+        doc: 'URL of the SQS queue to receive new config notification requests from',
+        format: String,
+        default: '#',
+        env: 'CONFIG_QUEUE_URL'
+      },
       featuresQueueUrl: {
         doc: 'URL of the SQS queue to receive new features updates from',
         format: String,
