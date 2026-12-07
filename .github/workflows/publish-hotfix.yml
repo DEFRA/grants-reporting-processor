@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0 # Depth 0 is required for branch-based versioning
 
       - name: Test code and Create Test Coverage Reports
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 #v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce #v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -41,6 +41,6 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
       - name: Publish Hot Fix
-        uses: DEFRA/cdp-build-action/build-hotfix@10141cebedff360cd6a088f647f7e8be52e20f53 #stable
+        uses: DEFRA/cdp-build-action/build-hotfix@c67a9479c68d8259423c256412f6e66657f7a631 #stable
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
