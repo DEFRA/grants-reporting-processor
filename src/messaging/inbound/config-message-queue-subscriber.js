@@ -5,10 +5,10 @@ import { SqsSubscriber } from '@defra/grants-config-utils/sqs-subscriber'
 
 let inputMessageSubscriber
 
-export async function startConfigMessageSubscriber() {
+export async function startConfigMessageSubscriber(db) {
   const onMessage = async (message, attributes, sentTimestamp) => {
     createLogger().info(attributes, 'Received incoming config message')
-    await processConfigMessage(message, createLogger(), attributes, sentTimestamp)
+    await processConfigMessage(message, createLogger(), attributes, sentTimestamp, db)
   }
 
   inputMessageSubscriber = new SqsSubscriber({

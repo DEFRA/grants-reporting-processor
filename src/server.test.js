@@ -30,8 +30,10 @@ describe('server', () => {
 
     // Test the start event handler
     const startHandler = server.events.on.mock.calls.find((call) => call[0] === 'start')[1]
+    const mockDb = { collection: vi.fn() }
+    server.db = mockDb
     await startHandler()
-    expect(startConfigMessageSubscriber).toHaveBeenCalled()
+    expect(startConfigMessageSubscriber).toHaveBeenCalledWith(mockDb)
 
     // Test the stop event handler
     const stopHandler = server.events.on.mock.calls.find((call) => call[0] === 'stop')[1]
