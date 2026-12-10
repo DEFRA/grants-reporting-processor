@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
-  storeReportingProcessorDocument,
-  deleteReportingProcessorDocument,
-  getReportingProcessorDocument
-} from './reporting-processor-repository.js'
+  storeReportingProcessorsDocument,
+  deleteReportingProcessorsDocument,
+  getReportingProcessorsDocument
+} from './reporting-processors-repository.js'
 
-describe('reporting-processor-repository', () => {
+describe('reporting-processors-repository', () => {
   const mockCollection = {
     replaceOne: vi.fn(),
     deleteOne: vi.fn(),
@@ -19,31 +19,31 @@ describe('reporting-processor-repository', () => {
     vi.clearAllMocks()
   })
 
-  describe('storeReportingProcessorDocument', () => {
+  describe('storeReportingProcessorsDocument', () => {
     it('should call replaceOne with upsert true', async () => {
-      const data = { grant: 'grant1', processor: { some: 'config' } }
-      await storeReportingProcessorDocument(data, mockDb)
+      const data = { grant: 'grant1', processors: [{ name: 'test' }] }
+      await storeReportingProcessorsDocument(data, mockDb)
 
       expect(mockDb.collection).toHaveBeenCalledWith('reporting-processors')
       expect(mockCollection.replaceOne).toHaveBeenCalledWith({ grant: 'grant1' }, data, { upsert: true })
     })
   })
 
-  describe('deleteReportingProcessorDocument', () => {
+  describe('deleteReportingProcessorsDocument', () => {
     it('should call deleteOne for the given grant', async () => {
-      await deleteReportingProcessorDocument('grant1', mockDb)
+      await deleteReportingProcessorsDocument('grant1', mockDb)
 
       expect(mockDb.collection).toHaveBeenCalledWith('reporting-processors')
       expect(mockCollection.deleteOne).toHaveBeenCalledWith({ grant: 'grant1' })
     })
   })
 
-  describe('getReportingProcessorDocument', () => {
+  describe('getReportingProcessorsDocument', () => {
     it('should call findOne for the given grant and return content', async () => {
       const mockResult = { grant: 'grant1', processor: { some: 'data' } }
       mockCollection.findOne.mockResolvedValueOnce(mockResult)
 
-      const result = await getReportingProcessorDocument('grant1', mockDb)
+      const result = await getReportingProcessorsDocument('grant1', mockDb)
 
       expect(mockDb.collection).toHaveBeenCalledWith('reporting-processors')
       expect(mockCollection.findOne).toHaveBeenCalledWith({ grant: 'grant1' })
@@ -53,7 +53,7 @@ describe('reporting-processor-repository', () => {
     it('should return null if no document found', async () => {
       mockCollection.findOne.mockResolvedValueOnce(null)
 
-      const result = await getReportingProcessorDocument('grant1', mockDb)
+      const result = await getReportingProcessorsDocument('grant1', mockDb)
 
       expect(result).toBeNull()
     })

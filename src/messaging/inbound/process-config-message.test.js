@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { processConfigMessage } from './process-config-message.js'
-import * as repo from '#/repositories/reporting-processor-repository.js'
+import * as repo from '#/repositories/reporting-processors-repository.js'
 import { getJsonObject } from '#/common/helpers/s3.js'
 
-vi.mock('#/repositories/reporting-processor-repository.js', () => ({
-  storeReportingProcessorDocument: vi.fn(),
-  deleteReportingProcessorDocument: vi.fn(),
-  getReportingProcessorDocument: vi.fn()
+vi.mock('#/repositories/reporting-processors-repository.js', () => ({
+  storeReportingProcessorsDocument: vi.fn(),
+  deleteReportingProcessorsDocument: vi.fn(),
+  getReportingProcessorsDocument: vi.fn()
 }))
 
 vi.mock('#/common/helpers/s3.js', () => ({
@@ -43,9 +43,15 @@ describe('processConfigMessage', () => {
   })
 
   it('should store reporting processor file if it exists in message', async () => {
-    const message = ['other/file.txt', 'grant1/1.0.0/reporting/processor.json']
+    const message = ['other/file.txt', 'grant1/1.0.0/reporting/processors.json']
     const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
-    const mockContent = { some: 'json-content' }
+    const mockContent = [
+      {
+        name: 'water-management-applications-processor',
+        outputFileNamePrefix: 'water-management-applications',
+        columnDefinitions: [{ columnName: 'crn', eventField: 'crn', handlerType: 'valueOrEmptyString' }]
+      }
+    ]
     getJsonObject.mockResolvedValueOnce(mockContent)
 
     await processConfigMessage(message, mockLogger, attributesWithS3, sentTimestamp, mockDb)
@@ -53,17 +59,32 @@ describe('processConfigMessage', () => {
     expect(mockLogger.info).toHaveBeenCalledWith(
       'Received new config notification for grant: grant1, version: 1.0.0, status: active'
     )
-    expect(mockLogger.info).toHaveBeenCalledWith('Reporting processor file found')
-    expect(getJsonObject).toHaveBeenCalledWith('my-bucket', 'grant1/1.0.0/reporting/processor.json')
-    expect(repo.storeReportingProcessorDocument).toHaveBeenCalledWith(
+    expect(mockLogger.info).toHaveBeenCalledWith('Reporting processors file found in config notification')
+    expect(getJsonObject).toHaveBeenCalledWith('my-bucket', 'grant1/1.0.0/reporting/processors.json')
+    expect(repo.storeReportingProcessorsDocument).toHaveBeenCalledWith(
       {
         grant: 'grant1',
         version: '1.0.0',
-        processorConfigFile: 'grant1/1.0.0/reporting/processor.json',
-        processor: mockContent
+        processorsConfigFile: 'grant1/1.0.0/reporting/processors.json',
+        processors: mockContent
       },
       mockDb
     )
+  })
+
+  it('should log error if validation fails', async () => {
+    const message = ['grant1/1.0.0/reporting/processors.json']
+    const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
+    const invalidContent = { invalid: 'format' }
+    getJsonObject.mockResolvedValueOnce(invalidContent)
+
+    await processConfigMessage(message, mockLogger, attributesWithS3, sentTimestamp, mockDb)
+
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      expect.any(Error),
+      'Unable to process notification for grant: grant1, version: 1.0.0, status: active'
+    )
+    expect(repo.storeReportingProcessorsDocument).not.toHaveBeenCalled()
   })
 
   it('should delete reporting processor file if it does NOT exist in message', async () => {
@@ -74,13 +95,13 @@ describe('processConfigMessage', () => {
       'Received new config notification for grant: grant1, version: 1.0.0, status: active'
     )
     expect(mockLogger.info).toHaveBeenCalledWith(
-      'Reporting processor file not found, remove from datastore if existed in previous versions'
+      'Reporting processors file not found, remove from datastore if previously stored'
     )
-    expect(repo.deleteReportingProcessorDocument).toHaveBeenCalledWith('grant1', mockDb)
+    expect(repo.deleteReportingProcessorsDocument).toHaveBeenCalledWith('grant1', mockDb)
   })
 
   it('should catch and log error if thrown', async () => {
-    const message = ['grant1/1.0.0/reporting/processor.json']
+    const message = ['grant1/1.0.0/reporting/processors.json']
     const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
     const error = new Error('S3 Error')
     getJsonObject.mockRejectedValueOnce(error)
@@ -94,51 +115,139 @@ describe('processConfigMessage', () => {
   })
 
   it('should skip update if incoming version is older than existing version', async () => {
-    const message = ['grant1/0.9.0/reporting/processor.json']
+    const message = ['grant1/0.9.0/reporting/processors.json']
     const attributes = { ...defaultAttributes, version: '0.9.0' }
-    repo.getReportingProcessorDocument.mockResolvedValueOnce({ version: '1.0.0' })
+    repo.getReportingProcessorsDocument.mockResolvedValueOnce({ version: '1.0.0' })
 
     await processConfigMessage(message, mockLogger, attributes, sentTimestamp, mockDb)
 
     expect(mockLogger.info).toHaveBeenCalledWith(
       'Received new config notification for grant: grant1, version: 0.9.0, status: active'
     )
-    expect(mockLogger.info).toHaveBeenCalledWith('Skipped reporting processor update')
-    expect(repo.storeReportingProcessorDocument).not.toHaveBeenCalled()
-    expect(repo.deleteReportingProcessorDocument).not.toHaveBeenCalled()
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      'Skipped reporting processors update, downgrade version is not supported'
+    )
+    expect(repo.storeReportingProcessorsDocument).not.toHaveBeenCalled()
+    expect(repo.deleteReportingProcessorsDocument).not.toHaveBeenCalled()
     expect(getJsonObject).not.toHaveBeenCalled()
   })
 
   it('should proceed if incoming version is newer than existing version', async () => {
-    const message = ['grant1/1.1.0/reporting/processor.json']
+    const message = ['grant1/1.1.0/reporting/processors.json']
     const attributes = { ...defaultAttributes, version: '1.1.0', path: 'my-bucket' }
-    repo.getReportingProcessorDocument.mockResolvedValueOnce({ version: '1.0.0' })
-    getJsonObject.mockResolvedValueOnce({ some: 'config' })
+    repo.getReportingProcessorsDocument.mockResolvedValueOnce({ version: '1.0.0' })
+    const mockContent = [
+      {
+        name: 'water-management-applications-processor',
+        outputFileNamePrefix: 'water-management-applications',
+        columnDefinitions: [{ columnName: 'crn', eventField: 'crn', handlerType: 'valueOrEmptyString' }]
+      }
+    ]
+    getJsonObject.mockResolvedValueOnce(mockContent)
 
     await processConfigMessage(message, mockLogger, attributes, sentTimestamp, mockDb)
 
-    expect(repo.storeReportingProcessorDocument).toHaveBeenCalled()
+    expect(repo.storeReportingProcessorsDocument).toHaveBeenCalled()
   })
 
   it('should proceed if incoming version is same as existing version', async () => {
-    const message = ['grant1/1.0.0/reporting/processor.json']
+    const message = ['grant1/1.0.0/reporting/processors.json']
     const attributes = { ...defaultAttributes, version: '1.0.0', path: 'my-bucket' }
-    repo.getReportingProcessorDocument.mockResolvedValueOnce({ version: '1.0.0' })
-    getJsonObject.mockResolvedValueOnce({ some: 'config' })
+    repo.getReportingProcessorsDocument.mockResolvedValueOnce({ version: '1.0.0' })
+    const mockContent = [
+      {
+        name: 'water-management-applications-processor',
+        outputFileNamePrefix: 'water-management-applications',
+        columnDefinitions: [{ columnName: 'crn', eventField: 'crn', handlerType: 'valueOrEmptyString' }]
+      }
+    ]
+    getJsonObject.mockResolvedValueOnce(mockContent)
 
     await processConfigMessage(message, mockLogger, attributes, sentTimestamp, mockDb)
 
-    expect(repo.storeReportingProcessorDocument).toHaveBeenCalled()
+    expect(repo.storeReportingProcessorsDocument).toHaveBeenCalled()
   })
 
   it('should proceed if no existing version is found', async () => {
-    const message = ['grant1/1.0.0/reporting/processor.json']
+    const message = ['grant1/1.0.0/reporting/processors.json']
     const attributes = { ...defaultAttributes, version: '1.0.0', path: 'my-bucket' }
-    repo.getReportingProcessorDocument.mockResolvedValueOnce(null)
-    getJsonObject.mockResolvedValueOnce({ some: 'config' })
+    repo.getReportingProcessorsDocument.mockResolvedValueOnce(null)
+    const mockContent = [
+      {
+        name: 'water-management-applications-processor',
+        outputFileNamePrefix: 'water-management-applications',
+        columnDefinitions: [{ columnName: 'crn', eventField: 'crn', handlerType: 'valueOrEmptyString' }]
+      }
+    ]
+    getJsonObject.mockResolvedValueOnce(mockContent)
 
     await processConfigMessage(message, mockLogger, attributes, sentTimestamp, mockDb)
 
-    expect(repo.storeReportingProcessorDocument).toHaveBeenCalled()
+    expect(repo.storeReportingProcessorsDocument).toHaveBeenCalled()
+  })
+
+  it('should store reporting processor file if handlerType is missing (optional)', async () => {
+    const message = ['grant1/1.0.0/reporting/processors.json']
+    const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
+    const mockContent = [
+      {
+        name: 'water-management-applications-processor',
+        outputFileNamePrefix: 'water-management-applications',
+        columnDefinitions: [{ columnName: 'crn', eventField: 'crn' }]
+      }
+    ]
+    getJsonObject.mockResolvedValueOnce(mockContent)
+
+    await processConfigMessage(message, mockLogger, attributesWithS3, sentTimestamp, mockDb)
+
+    expect(repo.storeReportingProcessorsDocument).toHaveBeenCalledWith(
+      expect.objectContaining({
+        processors: mockContent
+      }),
+      mockDb
+    )
+  })
+
+  it('should store reporting processor file if handlerType is wrapValueWithComma', async () => {
+    const message = ['grant1/1.0.0/reporting/processors.json']
+    const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
+    const mockContent = [
+      {
+        name: 'water-management-applications-processor',
+        outputFileNamePrefix: 'water-management-applications',
+        columnDefinitions: [{ columnName: 'crn', eventField: 'crn', handlerType: 'wrapValueWithComma' }]
+      }
+    ]
+    getJsonObject.mockResolvedValueOnce(mockContent)
+
+    await processConfigMessage(message, mockLogger, attributesWithS3, sentTimestamp, mockDb)
+
+    expect(repo.storeReportingProcessorsDocument).toHaveBeenCalledWith(
+      expect.objectContaining({
+        processors: mockContent
+      }),
+      mockDb
+    )
+  })
+
+  it('should log error if handlerType is invalid', async () => {
+    const message = ['grant1/1.0.0/reporting/processors.json']
+    const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
+    const invalidContent = [
+      {
+        name: 'water-management-applications-processor',
+        outputFileNamePrefix: 'water-management-applications',
+        columnDefinitions: [{ columnName: 'crn', eventField: 'crn', handlerType: 'invalidHandler' }]
+      }
+    ]
+    getJsonObject.mockResolvedValueOnce(invalidContent)
+
+    await processConfigMessage(message, mockLogger, attributesWithS3, sentTimestamp, mockDb)
+
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      expect.any(Error),
+      'Unable to process notification for grant: grant1, version: 1.0.0, status: active'
+    )
+    expect(repo.storeReportingProcessorsDocument).not.toHaveBeenCalled()
   })
 })

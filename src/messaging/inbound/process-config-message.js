@@ -1,12 +1,31 @@
 import {
-  storeReportingProcessorDocument,
-  deleteReportingProcessorDocument,
-  getReportingProcessorDocument
-} from '#/repositories/reporting-processor-repository.js'
+  storeReportingProcessorsDocument,
+  deleteReportingProcessorsDocument,
+  getReportingProcessorsDocument
+} from '#/repositories/reporting-processors-repository.js'
 import { getJsonObject } from '#/common/helpers/s3.js'
 import semver from 'semver'
+import Joi from 'joi'
 
-const PROCESSOR_FILE_PATH_SUFFIX = '/reporting/processor.json'
+const PROCESSORS_FILE_PATH_SUFFIX = '/reporting/processors.json'
+
+const processorsSchema = Joi.array()
+  .items(
+    Joi.object({
+      name: Joi.string().required(),
+      outputFileNamePrefix: Joi.string().required(),
+      columnDefinitions: Joi.array()
+        .items(
+          Joi.object({
+            columnName: Joi.string().required(),
+            eventField: Joi.string().required(),
+            handlerType: Joi.string().valid('valueOrEmptyString', 'wrapValueWithComma').optional()
+          })
+        )
+        .required()
+    })
+  )
+  .required()
 
 export const processConfigMessage = async (message, logger, attributes, _sentTimestamp, db) => {
   const { grant, version, status, path } = attributes
@@ -14,38 +33,44 @@ export const processConfigMessage = async (message, logger, attributes, _sentTim
   logger.info(`Received new config notification for grant: ${grant}, version: ${version}, status: ${status}`)
 
   try {
-    if (await laterVersionOfReportingProcessorExists(grant, version, db)) {
-      logger.info('Skipped reporting processor update')
+    if (await laterVersionOfReportingProcessorsExists(grant, version, db)) {
+      logger.info('Skipped reporting processors update, downgrade version is not supported')
       return
     }
 
     const s3BucketName = path
-    const processorConfigFile = message.find((f) => f.endsWith(PROCESSOR_FILE_PATH_SUFFIX))
+    const processorsConfigFile = message.find((f) => f.endsWith(PROCESSORS_FILE_PATH_SUFFIX))
 
-    if (processorConfigFile) {
-      logger.info('Reporting processor file found')
-      const reportingProcessorDocument = await buildReportingProcessorDocument(
+    if (processorsConfigFile) {
+      logger.info('Reporting processors file found in config notification')
+      const reportingProcessorsDocument = await buildReportingProcessorsDocument(
         grant,
         version,
         s3BucketName,
-        processorConfigFile
+        processorsConfigFile
       )
-      await storeReportingProcessorDocument(reportingProcessorDocument, db)
+      await storeReportingProcessorsDocument(reportingProcessorsDocument, db)
     } else {
-      logger.info('Reporting processor file not found, remove from datastore if existed in previous versions')
-      await deleteReportingProcessorDocument(grant, db)
+      logger.info('Reporting processors file not found, remove from datastore if previously stored')
+      await deleteReportingProcessorsDocument(grant, db)
     }
   } catch (err) {
     logger.error(err, `Unable to process notification for grant: ${grant}, version: ${version}, status: ${status}`)
   }
 }
 
-const laterVersionOfReportingProcessorExists = async (grant, version, db) => {
-  const existingDocument = await getReportingProcessorDocument(grant, db)
+const laterVersionOfReportingProcessorsExists = async (grant, version, db) => {
+  const existingDocument = await getReportingProcessorsDocument(grant, db)
   return existingDocument?.version && semver.lt(version, existingDocument.version)
 }
 
-const buildReportingProcessorDocument = async (grant, version, s3BucketName, processorConfigFile) => {
-  const processor = await getJsonObject(s3BucketName, processorConfigFile)
-  return { grant, version, processorConfigFile, processor }
+const buildReportingProcessorsDocument = async (grant, version, s3BucketName, processorsConfigFile) => {
+  const processors = await getJsonObject(s3BucketName, processorsConfigFile)
+
+  const { error } = processorsSchema.validate(processors)
+  if (error) {
+    throw error
+  }
+
+  return { grant, version, processorsConfigFile, processors }
 }
