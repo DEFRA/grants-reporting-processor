@@ -67,7 +67,7 @@ const laterVersionOfReportingProcessorsExists = async (grant, version, db) => {
 const buildReportingProcessorsDocument = async (grant, version, s3BucketName, processorsConfigFile) => {
   const processors = await getJsonObject(s3BucketName, processorsConfigFile)
 
-  const { error } = processorsSchema.validate(processors)
+  const { error } = processorsSchema.validate(processors, { abortEarly: false })
   if (error) {
     throw error
   }

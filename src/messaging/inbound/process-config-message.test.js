@@ -230,14 +230,14 @@ describe('processConfigMessage', () => {
     )
   })
 
-  it('should log error if handlerType is invalid', async () => {
+  it('should log all errors if validation fails for multiple fields', async () => {
     const message = ['grant1/1.0.0/reporting/processors.json']
     const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
     const invalidContent = [
       {
-        name: 'water-management-applications-processor',
-        outputFileNamePrefix: 'water-management-applications',
-        columnDefinitions: [{ columnName: 'crn', eventField: 'crn', handlerType: 'invalidHandler' }]
+        // name missing
+        outputFileNamePrefix: 'water-management-applications'
+        // columnDefinitions missing
       }
     ]
     getJsonObject.mockResolvedValueOnce(invalidContent)
@@ -245,7 +245,13 @@ describe('processConfigMessage', () => {
     await processConfigMessage(message, mockLogger, attributesWithS3, sentTimestamp, mockDb)
 
     expect(mockLogger.error).toHaveBeenCalledWith(
-      expect.any(Error),
+      expect.objectContaining({
+        isJoi: true,
+        details: expect.arrayContaining([
+          expect.objectContaining({ message: '"[0].name" is required' }),
+          expect.objectContaining({ message: '"[0].columnDefinitions" is required' })
+        ])
+      }),
       'Unable to process notification for grant: grant1, version: 1.0.0, status: active'
     )
     expect(repo.storeReportingProcessorsDocument).not.toHaveBeenCalled()
