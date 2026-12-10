@@ -4,8 +4,9 @@ import * as repo from '#/repositories/reporting-processor-repository.js'
 import { getJsonObject } from '#/common/helpers/s3.js'
 
 vi.mock('#/repositories/reporting-processor-repository.js', () => ({
-  storeReportingProcessor: vi.fn(),
-  deleteReportingProcessor: vi.fn()
+  storeReportingProcessorDocument: vi.fn(),
+  deleteReportingProcessorDocument: vi.fn(),
+  getReportingProcessor: vi.fn()
 }))
 
 vi.mock('#/common/helpers/s3.js', () => ({
@@ -54,14 +55,11 @@ describe('processConfigMessage', () => {
     )
     expect(mockLogger.info).toHaveBeenCalledWith('Reporting processor file found')
     expect(getJsonObject).toHaveBeenCalledWith('my-bucket', 'grant1/1.0.0/reporting/processor.json')
-    expect(repo.storeReportingProcessor).toHaveBeenCalledWith(
+    expect(repo.storeReportingProcessorDocument).toHaveBeenCalledWith(
       {
         grant: 'grant1',
-        processor: {
-          grant: 'grant1',
-          processorConfigFile: 'grant1/1.0.0/reporting/processor.json',
-          content: mockContent
-        }
+        processorConfigFile: 'grant1/1.0.0/reporting/processor.json',
+        processor: mockContent
       },
       mockDb
     )
@@ -77,7 +75,7 @@ describe('processConfigMessage', () => {
     expect(mockLogger.info).toHaveBeenCalledWith(
       'Reporting processor file not found, remove from datastore if existed in previous versions'
     )
-    expect(repo.deleteReportingProcessor).toHaveBeenCalledWith('grant1', mockDb)
+    expect(repo.deleteReportingProcessorDocument).toHaveBeenCalledWith('grant1', mockDb)
   })
 
   it('should catch and log error if thrown', async () => {
