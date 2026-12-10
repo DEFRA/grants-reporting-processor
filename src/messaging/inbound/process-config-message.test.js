@@ -49,7 +49,10 @@ describe('processConfigMessage', () => {
 
     await processConfigMessage(message, mockLogger, attributesWithS3, sentTimestamp, mockDb)
 
-    expect(mockLogger.info).toHaveBeenCalledWith('Reporting processor file found, grant: grant1')
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      'Received new config notification for grant: grant1, version: 1.0.0, status: active'
+    )
+    expect(mockLogger.info).toHaveBeenCalledWith('Reporting processor file found')
     expect(getJsonObject).toHaveBeenCalledWith('my-bucket', 'grant1/1.0.0/reporting/processor.json')
     expect(repo.storeReportingProcessor).toHaveBeenCalledWith(
       {
@@ -69,16 +72,25 @@ describe('processConfigMessage', () => {
     await processConfigMessage(message, mockLogger, defaultAttributes, sentTimestamp, mockDb)
 
     expect(mockLogger.info).toHaveBeenCalledWith(
-      'Reporting processor file not found, remove from datastore if existed in previous versions, grant: grant1'
+      'Received new config notification for grant: grant1, version: 1.0.0, status: active'
+    )
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      'Reporting processor file not found, remove from datastore if existed in previous versions'
     )
     expect(repo.deleteReportingProcessor).toHaveBeenCalledWith('grant1', mockDb)
   })
 
   it('should catch and log error if thrown', async () => {
-    const message = []
-    // Cause an error by passing null attributes which will fail destructuring
-    await processConfigMessage(message, mockLogger, null, sentTimestamp, mockDb)
+    const message = ['grant1/1.0.0/reporting/processor.json']
+    const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
+    const error = new Error('S3 Error')
+    getJsonObject.mockRejectedValueOnce(error)
 
-    expect(mockLogger.error).toHaveBeenCalledWith(expect.any(TypeError), 'Unable to process Input request:')
+    await processConfigMessage(message, mockLogger, attributesWithS3, sentTimestamp, mockDb)
+
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      error,
+      'Unable to process notification for grant: grant1, version: 1.0.0, status: active'
+    )
   })
 })

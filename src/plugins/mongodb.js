@@ -40,4 +40,6 @@ export const mongoDb = {
 
 async function createIndexes(db) {
   await db.collection('mongo-locks').createIndex({ id: 1 })
+
+  await db.collection('reporting-processors').createIndex({ grant: 1 }, { unique: true })
 }
