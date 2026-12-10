@@ -54,7 +54,7 @@
     "hapi-pulse": "4.0.0",
     "joi": "18.3.2",
     "mongo-locks": "3.2.0",
-    "mongodb": "7.9.1",
+    "mongodb": "7.10.0",
     "node-cron": "4.6.0",
     "pino": "10.4.0"
   },
@@ -70,6 +70,7 @@
     "vitest-mongodb": "1.0.3"
   },
   "overrides": {
+    "mongodb": "7.10.0",
     "@azure/msal-node": "7.1.0",
     "brace-expansion": "5.0.12",
     "joi": "18.3.2"
