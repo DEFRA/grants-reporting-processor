@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   storeReportingProcessorDocument,
   deleteReportingProcessorDocument,
-  getReportingProcessor
+  getReportingProcessorDocument
 } from './reporting-processor-repository.js'
 
 describe('reporting-processor-repository', () => {
@@ -38,24 +38,24 @@ describe('reporting-processor-repository', () => {
     })
   })
 
-  describe('getReportingProcessor', () => {
+  describe('getReportingProcessorDocument', () => {
     it('should call findOne for the given grant and return content', async () => {
       const mockResult = { grant: 'grant1', processor: { some: 'data' } }
       mockCollection.findOne.mockResolvedValueOnce(mockResult)
 
-      const result = await getReportingProcessor('grant1', mockDb)
+      const result = await getReportingProcessorDocument('grant1', mockDb)
 
       expect(mockDb.collection).toHaveBeenCalledWith('reporting-processors')
       expect(mockCollection.findOne).toHaveBeenCalledWith({ grant: 'grant1' })
-      expect(result).toEqual(mockResult.processor)
+      expect(result).toEqual(mockResult)
     })
 
-    it('should return undefined if no document found', async () => {
+    it('should return null if no document found', async () => {
       mockCollection.findOne.mockResolvedValueOnce(null)
 
-      const result = await getReportingProcessor('grant1', mockDb)
+      const result = await getReportingProcessorDocument('grant1', mockDb)
 
-      expect(result).toBeUndefined()
+      expect(result).toBeNull()
     })
   })
 })
