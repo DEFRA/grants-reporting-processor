@@ -1,26 +1,23 @@
-import {
-  getReportingProcessor,
-  storeReportingProcessor,
-  deleteReportingProcessor
-} from '#/repositories/reporting-processor-repository.js'
+import { storeReportingProcessor, deleteReportingProcessor } from '#/repositories/reporting-processor-repository.js'
+import { getJsonObject } from '#/common/helpers/s3.js'
+
+const PROCESSOR_FILE_PATH_SUFFIX = '/reporting/processor.json'
 
 export const processConfigMessage = async (message, logger, attributes, _sentTimestamp, db) => {
   try {
-    const { grant, version, status } = attributes
+    const { grant, version, status, path } = attributes
+
+    const s3BucketName = path
+    const processorConfigFile = message.find((f) => f.endsWith(PROCESSOR_FILE_PATH_SUFFIX))
 
     logger.info(`Received new config notification for grant: ${grant}, version: ${version}, status: ${status}`)
 
-    if (configContainsReportingProcessorFile(message)) {
+    if (processorConfigFile) {
       logger.info(`Reporting processor file found, grant: ${grant}`)
 
-      const reportingProcessorFile = await fetchReportingProcessorFile(grant, version, message)
+      const reportingProcessorDocument = await buildReportingProcessorDocument(grant, s3BucketName, processorConfigFile)
 
-      await storeReportingProcessor({ grant, processor: reportingProcessorFile }, db)
-
-      const processorRecord = await getReportingProcessor(grant, db) // temp
-      logger.info(
-        `Reporting processor stored, grant: ${grant}, processor: ${JSON.stringify(processorRecord.processor)}`
-      )
+      await storeReportingProcessor({ grant, processor: reportingProcessorDocument }, db)
     } else {
       logger.info(
         `Reporting processor file not found, remove from datastore if existed in previous versions, grant: ${grant}`
@@ -32,12 +29,7 @@ export const processConfigMessage = async (message, logger, attributes, _sentTim
   }
 }
 
-const configContainsReportingProcessorFile = (message) => message.some((f) => f.endsWith('/reporting/processor.json'))
-
-const fetchReportingProcessorFile = async (grant, version, message) => {
-  const file = message.find((f) => f.endsWith('/reporting/processor.json'))
-
-  const content = { text: 'some content 0.0.3' } // later, call to config broker
-
-  return { grant, file, content }
+const buildReportingProcessorDocument = async (grant, s3BucketName, processorConfigFile) => {
+  const content = await getJsonObject(s3BucketName, processorConfigFile)
+  return { grant, processorConfigFile, content }
 }

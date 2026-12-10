@@ -1,10 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { processConfigMessage } from './process-config-message.js'
 import * as repo from '#/repositories/reporting-processor-repository.js'
+import { getJsonObject } from '#/common/helpers/s3.js'
 
 vi.mock('#/repositories/reporting-processor-repository.js', () => ({
   storeReportingProcessor: vi.fn(),
   deleteReportingProcessor: vi.fn()
+}))
+
+vi.mock('#/common/helpers/s3.js', () => ({
+  getJsonObject: vi.fn()
 }))
 
 describe('processConfigMessage', () => {
@@ -38,16 +43,21 @@ describe('processConfigMessage', () => {
 
   it('should store reporting processor file if it exists in message', async () => {
     const message = ['other/file.txt', 'grant1/1.0.0/reporting/processor.json']
-    await processConfigMessage(message, mockLogger, defaultAttributes, sentTimestamp, mockDb)
+    const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
+    const mockContent = { some: 'json-content' }
+    getJsonObject.mockResolvedValueOnce(mockContent)
+
+    await processConfigMessage(message, mockLogger, attributesWithS3, sentTimestamp, mockDb)
 
     expect(mockLogger.info).toHaveBeenCalledWith('Reporting processor file found, grant: grant1')
+    expect(getJsonObject).toHaveBeenCalledWith('my-bucket', 'grant1/1.0.0/reporting/processor.json')
     expect(repo.storeReportingProcessor).toHaveBeenCalledWith(
       {
         grant: 'grant1',
         processor: {
           grant: 'grant1',
-          file: 'grant1/1.0.0/reporting/processor.json',
-          content: { text: 'some content 0.0.3' }
+          processorConfigFile: 'grant1/1.0.0/reporting/processor.json',
+          content: mockContent
         }
       },
       mockDb
