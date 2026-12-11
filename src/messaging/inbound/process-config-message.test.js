@@ -125,7 +125,7 @@ describe('processConfigMessage', () => {
       'Received new config notification for grant: grant1, version: 0.9.0, status: active'
     )
     expect(mockLogger.info).toHaveBeenCalledWith(
-      'Skipped reporting processors update, downgrade version is not supported'
+      'Skipped reporting processors update, downgrading version to remove processors is not supported'
     )
     expect(repo.storeReportingProcessorsDocument).not.toHaveBeenCalled()
     expect(repo.deleteReportingProcessorsDocument).not.toHaveBeenCalled()

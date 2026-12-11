@@ -34,7 +34,7 @@ export const processConfigMessage = async (message, logger, attributes, _sentTim
 
   try {
     if (await laterVersionOfReportingProcessorsExists(grant, version, db)) {
-      logger.info('Skipped reporting processors update, downgrade version is not supported')
+      logger.info('Skipped reporting processors update, downgrading version to remove processors is not supported')
       return
     }
 
