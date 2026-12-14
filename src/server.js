@@ -68,7 +68,8 @@ export async function createServer() {
   ])
 
   server.events.on('start', async () => {
-    startConfigMessageSubscriber()
+    const { db } = server
+    await startConfigMessageSubscriber(db)
   })
 
   server.events.on('stop', async () => {

@@ -21,8 +21,9 @@ describe('ConfigMessageQueueSubscriber', () => {
     it('should configure and start the SQS subscriber', async () => {
       const mockLogger = vi.fn()
       createLogger.mockReturnValueOnce(mockLogger)
+      const mockDb = { collection: vi.fn() }
 
-      await startConfigMessageSubscriber()
+      await startConfigMessageSubscriber(mockDb)
 
       expect(SqsSubscriber).toHaveBeenCalledTimes(1)
       expect(SqsSubscriber).toHaveBeenCalledWith({
@@ -39,8 +40,9 @@ describe('ConfigMessageQueueSubscriber', () => {
       const mockLogger = { info: vi.fn() }
       createLogger.mockReturnValue(mockLogger)
       processConfigMessage.mockResolvedValueOnce()
+      const mockDb = { collection: vi.fn() }
 
-      const onMessage = await startConfigMessageSubscriber()
+      const onMessage = await startConfigMessageSubscriber(mockDb)
 
       const mockMessage = { foo: 'bar' }
       const mockAttributes = { grant: 'grant1', version: '1.0.0', status: 'active' }
@@ -51,7 +53,7 @@ describe('ConfigMessageQueueSubscriber', () => {
       expect(mockLogger.info).toHaveBeenCalledTimes(1)
       expect(mockLogger.info).toHaveBeenCalledWith(mockAttributes, 'Received incoming config message')
       expect(processConfigMessage).toHaveBeenCalledTimes(1)
-      expect(processConfigMessage).toHaveBeenCalledWith(mockMessage, mockLogger, mockAttributes, sentTimestamp)
+      expect(processConfigMessage).toHaveBeenCalledWith(mockMessage, mockLogger, mockAttributes, sentTimestamp, mockDb)
     })
   })
 
