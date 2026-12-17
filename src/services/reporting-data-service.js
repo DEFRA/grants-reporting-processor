@@ -14,14 +14,14 @@ import {
   APPLICATION_CREATED,
   UNSUBMITTED_APPLICATIONS
 } from '@defra/grants-reporting-publisher/constants'
-import { trackEvent } from '#/common/helpers/logging/logger.js'
+import { EVENT_PROCESSED, trackEvent } from '#/common/helpers/logging/logger.js'
 import { valueOrEmptyString } from '#/common/helpers/utils.js'
 import { WATER_MANAGEMENT_COLUMNS, processWaterManagementApplication } from './water-management-processor.js'
 import {
   UNSUBMITTED_APPLICATIONS_COLUMNS,
   createUnsubmittedApplicationsSnapshots,
   holdBackUnsubmittedApplications,
-  logUnsubmittedApplicationsSnapshot,
+  trackUnsubmittedApplicationsSnapshot,
   unsubmittedApplicationRows
 } from './unsubmitted-applications-processor.js'
 
@@ -60,8 +60,6 @@ const AGREEMENT_VALUE_INDEX = 6
 
 const OPTION_PARCEL_REF_INDEX = 1
 const OPTION_PARCEL_SIZE_INDEX = 2
-
-const EVENT_PROCESSED = 'event-processed'
 
 const padStart = (number) => {
   return number.toString().padStart(2, '0')
@@ -143,7 +141,8 @@ export const processRawEvents = async (s3Client, files, logger, metrics) => {
       }
     }
 
-    logUnsubmittedApplicationsSnapshot(unsubmittedApplicationsSnapshots, logger)
+    // Tracked once per run, not per event: only the snapshot the CSV uses counts, and the dashboard reads its total.
+    trackUnsubmittedApplicationsSnapshot(unsubmittedApplicationsSnapshots, logger)
     for (const rowData of unsubmittedApplicationRows(unsubmittedApplicationsSnapshots)) {
       targets['unsubmitted-applications'].stringifier.write(rowData)
     }
@@ -229,9 +228,6 @@ const writeOrHoldBackRow = ({
     })
   } else if (eventData.eventType === UNSUBMITTED_APPLICATIONS) {
     holdBackUnsubmittedApplications(eventData, fileKey, publishedAt, unsubmittedApplicationsSnapshots)
-    trackEvent(logger, EVENT_PROCESSED, UNSUBMITTED_APPLICATIONS, {
-      reference: `fileKey: ${fileKey}, applications: ${eventData.applications.length}`
-    })
   } else {
     throw new Error(`Unknown event type: ${eventData.eventType}`)
   }

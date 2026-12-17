@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   createUnsubmittedApplicationsSnapshots,
   holdBackUnsubmittedApplications,
-  logUnsubmittedApplicationsSnapshot,
+  trackUnsubmittedApplicationsSnapshot,
   unsubmittedApplicationRows
 } from './unsubmitted-applications-processor.js'
 
@@ -101,12 +101,12 @@ describe('unsubmitted-applications-processor', () => {
     expect(applicationIdsAfter([])).toEqual([])
   })
 
-  describe('logUnsubmittedApplicationsSnapshot', () => {
+  describe('trackUnsubmittedApplicationsSnapshot', () => {
     const newLogger = () => ({ info: vi.fn(), warn: vi.fn() })
     const logAt = (now, publishedAt) => {
       vi.setSystemTime(new Date(now))
       const logger = newLogger()
-      logUnsubmittedApplicationsSnapshot(snapshotsAfter([batch('snapshot-1', 1, 1, 'A', 'B')], publishedAt), logger)
+      trackUnsubmittedApplicationsSnapshot(snapshotsAfter([batch('snapshot-1', 1, 1, 'A', 'B')], publishedAt), logger)
       return logger
     }
 
@@ -128,13 +128,21 @@ describe('unsubmitted-applications-processor', () => {
       expect(logger.warn).not.toHaveBeenCalled()
     })
 
+    it('should track the number of applications in the snapshot the CSV uses', () => {
+      const logger = logAt('2026-12-16T05:00:00.000Z', '2026-12-16T00:00:03.120Z')
+
+      expect(logger.info).toHaveBeenCalledWith({
+        event: { type: 'event-processed', category: 'UNSUBMITTED_APPLICATIONS', reference: 'applications: 2' }
+      })
+    })
+
     it("should warn when today's snapshot has not arrived after the publisher's retries", () => {
       const logger = logAt('2026-12-16T05:00:00.000Z', '2026-12-15T00:00:03.120Z')
 
       expect(logger.warn).toHaveBeenCalledWith(
         'Unsubmitted applications CSV uses the snapshot published at 2026-12-15T00:00:03.120Z with 2 applications. The snapshot for 2026-12-16 has not arrived'
       )
-      expect(logger.info).not.toHaveBeenCalled()
+      expect(logger.info).not.toHaveBeenCalledWith(expect.any(String))
     })
 
     it("should warn when today's snapshot is missing and yesterday's was sent on a retry", () => {
@@ -149,7 +157,7 @@ describe('unsubmitted-applications-processor', () => {
       const logger = logAt('2026-12-16T04:00:00.000Z', '2026-12-15T00:00:03.120Z')
 
       expect(logger.warn).not.toHaveBeenCalled()
-      expect(logger.info).toHaveBeenCalled()
+      expect(logger.info).toHaveBeenCalledWith(expect.any(String))
     })
 
     it("should warn during the retries when yesterday's snapshot never arrived", () => {
@@ -163,7 +171,7 @@ describe('unsubmitted-applications-processor', () => {
     it('should warn when a newer snapshot was incomplete and not used', () => {
       const logger = newLogger()
 
-      logUnsubmittedApplicationsSnapshot(
+      trackUnsubmittedApplicationsSnapshot(
         snapshotsAfter([
           batch('snapshot-1', 1, 1, 'A'),
           batch('snapshot-2', 1, 3, 'B'),
@@ -180,7 +188,7 @@ describe('unsubmitted-applications-processor', () => {
     it('should log nothing when there is no snapshot', () => {
       const logger = newLogger()
 
-      logUnsubmittedApplicationsSnapshot(snapshotsAfter([]), logger)
+      trackUnsubmittedApplicationsSnapshot(snapshotsAfter([]), logger)
 
       expect(logger.info).not.toHaveBeenCalled()
       expect(logger.warn).not.toHaveBeenCalled()

@@ -17,6 +17,7 @@ import { trackEvent } from '#/common/helpers/logging/logger.js'
 import { WATER_MANAGEMENT_COLUMNS } from './water-management-processor.js'
 
 vi.mock('#/common/helpers/logging/logger.js', () => ({
+  EVENT_PROCESSED: 'event-processed',
   trackEvent: vi.fn()
 }))
 
@@ -2185,8 +2186,9 @@ describe('reporting-data-service', () => {
         ['DEF-456', 'woodland', '106284736', '1.2.0', '2026-11-02T09:14:22.000Z', '2026-12-13T16:40:05.000Z']
       ])
 
+      expect(trackEvent).toHaveBeenCalledTimes(1)
       expect(trackEvent).toHaveBeenCalledWith(mockLogger, 'event-processed', UNSUBMITTED_APPLICATIONS, {
-        reference: 'fileKey: batch1.json, applications: 1'
+        reference: 'applications: 2'
       })
     })
   })

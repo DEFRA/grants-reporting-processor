@@ -1,4 +1,6 @@
-import { valueOrEmptyString } from '../common/helpers/utils.js'
+import { UNSUBMITTED_APPLICATIONS } from '@defra/grants-reporting-publisher/constants'
+import { EVENT_PROCESSED, trackEvent } from '#/common/helpers/logging/logger.js'
+import { valueOrEmptyString } from '#/common/helpers/utils.js'
 
 export const UNSUBMITTED_APPLICATIONS_COLUMNS = [
   'Application_ID',
@@ -45,9 +47,9 @@ export const unsubmittedApplicationRows = (snapshots) =>
   ])
 
 /**
- * Says which snapshot the CSV holds, and warns when a due one has not arrived or a newer one was incomplete.
+ * Tracks the snapshot the CSV uses, and warns when a due one has not arrived or a newer one was incomplete.
  */
-export const logUnsubmittedApplicationsSnapshot = (snapshots, logger) => {
+export const trackUnsubmittedApplicationsSnapshot = (snapshots, logger) => {
   for (const [snapshotId, { batchCount, batches }] of snapshots.pending) {
     logger.warn(
       `Unsubmitted applications snapshot ${snapshotId} is incomplete and was not used: received ${batches.size} of ${batchCount} batches`
@@ -58,6 +60,10 @@ export const logUnsubmittedApplicationsSnapshot = (snapshots, logger) => {
   if (!publishedAt) {
     return
   }
+
+  trackEvent(logger, EVENT_PROCESSED, UNSUBMITTED_APPLICATIONS, {
+    reference: `applications: ${applications.length}`
+  })
 
   const message = `Unsubmitted applications CSV uses the snapshot published at ${publishedAt} with ${applications.length} applications`
   const latestDueDay = new Date(Date.now() - PUBLISH_WINDOW_MS).toISOString().slice(0, 10)
