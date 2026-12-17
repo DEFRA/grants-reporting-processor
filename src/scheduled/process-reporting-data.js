@@ -71,25 +71,7 @@ export const processReportingDataJob = async (server) => {
       // Ensure SharePoint directory exists
       await server.sharepoint.createDirectory(dstFolder)
 
-      for (const fileName of dirFiles) {
-        const filePath = join(tempDir, fileName)
-
-        // Upload to S3 using stream
-        const s3Params = {
-          Bucket: config.get('aws.s3.outputBucketName'),
-          Key: `${dstFolder}/${fileName}`,
-          Body: createReadStream(filePath)
-        }
-        await outboundClient.send(new PutObjectCommand(s3Params))
-        server.logger.info(
-          `Uploaded file to processed S3 bucket (${config.get('aws.s3.outputBucketName')}) - ${s3Params.Key}`
-        )
-
-        // Upload to SharePoint (reads file into memory individually)
-        const content = await readFile(filePath)
-        await server.sharepoint.uploadFile(dstFolder, fileName, content)
-        server.logger.info({ fileName }, 'Uploaded file to SharePoint')
-      }
+      await uploadFiles(server, tempDir, dirFiles, dstFolder, outboundClient)
 
       server.logger.info('Process reporting data job completed successfully')
       return // Success, exit while loop!
@@ -106,14 +88,40 @@ export const processReportingDataJob = async (server) => {
         await setTimeout(delay)
       }
     } finally {
-      if (tempDir) {
-        try {
-          await rm(tempDir, { recursive: true, force: true })
-          server.logger.info({ tempDir }, 'Cleaned up temporary directory')
-        } catch (rmError) {
-          server.logger.error(rmError, 'Failed to clean up temporary directory')
-        }
-      }
+      await cleanupTempDir(server, tempDir)
+    }
+  }
+}
+
+const uploadFiles = async (server, tempDir, dirFiles, dstFolder, outboundClient) => {
+  for (const fileName of dirFiles) {
+    const filePath = join(tempDir, fileName)
+
+    // Upload to S3 using stream
+    const s3Params = {
+      Bucket: config.get('aws.s3.outputBucketName'),
+      Key: `${dstFolder}/${fileName}`,
+      Body: createReadStream(filePath)
+    }
+    await outboundClient.send(new PutObjectCommand(s3Params))
+    server.logger.info(
+      `Uploaded file to processed S3 bucket (${config.get('aws.s3.outputBucketName')}) - ${s3Params.Key}`
+    )
+
+    // Upload to SharePoint (reads file into memory individually)
+    const content = await readFile(filePath)
+    await server.sharepoint.uploadFile(dstFolder, fileName, content)
+    server.logger.info({ fileName }, 'Uploaded file to SharePoint')
+  }
+}
+
+const cleanupTempDir = async (server, tempDir) => {
+  if (tempDir) {
+    try {
+      await rm(tempDir, { recursive: true, force: true })
+      server.logger.info({ tempDir }, 'Cleaned up temporary directory')
+    } catch (rmError) {
+      server.logger.error(rmError, 'Failed to clean up temporary directory')
     }
   }
 }
