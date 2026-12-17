@@ -10,9 +10,8 @@ export const UNSUBMITTED_APPLICATIONS_COLUMNS = [
 ]
 
 // The publisher sends at 00:00 UTC and retries hourly until 04:00, so a day's snapshot is only due after that.
-const PUBLISH_WINDOW_MS = 4.5 * 60 * 60 * 1000
-
-const utcDay = (date) => new Date(date).toISOString().slice(0, 10)
+const PUBLISH_WINDOW_HOURS = 4.5
+const PUBLISH_WINDOW_MS = PUBLISH_WINDOW_HOURS * 60 * 60 * 1000
 
 export const createUnsubmittedApplicationsSnapshots = () => ({
   pending: new Map(),
@@ -61,8 +60,8 @@ export const logUnsubmittedApplicationsSnapshot = (snapshots, logger) => {
   }
 
   const message = `Unsubmitted applications CSV uses the snapshot published at ${publishedAt} with ${applications.length} applications`
-  const latestDueDay = utcDay(Date.now() - PUBLISH_WINDOW_MS)
-  if (utcDay(publishedAt) < latestDueDay) {
+  const latestDueDay = new Date(Date.now() - PUBLISH_WINDOW_MS).toISOString().slice(0, 10)
+  if (Date.parse(publishedAt) < Date.parse(latestDueDay)) {
     logger.warn(`${message}. The snapshot for ${latestDueDay} has not arrived`)
   } else {
     logger.info(message)
