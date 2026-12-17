@@ -19,11 +19,13 @@ export const startProcessReportingDataJob = (server) => {
 }
 
 // Retry failed processing after 1 minute and then 5 minutes
-const RETRY_DELAY_MS = [60_000, 300_000]
+const ONE_MIN_MILLIS = 60_000
+const FIVE_MIN_MILLIS = 300_000
+const RETRY_DELAYS = [ONE_MIN_MILLIS, FIVE_MIN_MILLIS]
 
 export const processReportingDataJob = async (server) => {
   let attempt = 0
-  const maxAttempts = RETRY_DELAY_MS.length + 1
+  const maxAttempts = RETRY_DELAYS.length + 1
 
   while (attempt < maxAttempts) {
     let tempDir
@@ -99,8 +101,8 @@ export const processReportingDataJob = async (server) => {
 
       attempt++
       if (attempt < maxAttempts) {
-        const delay = RETRY_DELAY_MS[attempt - 1]
-        server.logger.info(`Retrying processReportingData job in ${delay / 60000} minutes..`)
+        const delay = RETRY_DELAYS[attempt - 1]
+        server.logger.info(`Retrying processReportingData job in ${delay / ONE_MIN_MILLIS} minutes..`)
         await setTimeout(delay)
       }
     } finally {
