@@ -5,8 +5,13 @@ import { initialiseClient, listAllFiles } from '@defra/grants-config-utils/s3-in
 import { createS3Client } from '@defra/grants-config-utils/s3-client'
 import { PutObjectCommand } from '@aws-sdk/client-s3'
 import * as fsPromises from 'node:fs/promises'
+import { setTimeout } from 'node:timers/promises'
 import { startProcessReportingDataJob, processReportingDataJob } from './process-reporting-data.js'
 import { processRawEvents } from '../services/reporting-data-service.js'
+
+vi.mock('node:timers/promises', () => ({
+  setTimeout: vi.fn().mockResolvedValue()
+}))
 
 vi.mock('node-cron', () => ({
   default: {
@@ -176,13 +181,29 @@ describe('process-reporting-data', () => {
       expect(mockServer.logger.info).toHaveBeenCalledWith('No files to process')
     })
 
-    it('should log an error if job fails', async () => {
+    it('should log an error and retry if job fails and cleanup tempDir if it was created', async () => {
       const error = new Error('Major failure')
-      listAllFiles.mockRejectedValue(error)
+      const mockTempDir = '/tmp/reporting-data-123'
+      listAllFiles.mockResolvedValue([{ Key: 'file1.json' }])
+      processRawEvents.mockResolvedValue(mockTempDir)
+      fsPromises.readdir.mockRejectedValue(error)
 
       await processReportingDataJob(mockServer)
 
-      expect(mockServer.logger.error).toHaveBeenCalledWith(error, 'Error running processReportingData job - {}')
+      expect(mockServer.logger.error).toHaveBeenCalledWith(
+        error,
+        'Error running processReportingData job (attempt 1) - {}'
+      )
+      expect(mockServer.logger.error).toHaveBeenCalledWith(
+        error,
+        'Error running processReportingData job (attempt 2) - {}'
+      )
+      expect(mockServer.logger.error).toHaveBeenCalledWith(
+        error,
+        'Error running processReportingData job (attempt 3) - {}'
+      )
+      expect(setTimeout).toHaveBeenCalledTimes(2)
+      expect(fsPromises.rm).toHaveBeenCalledTimes(3)
     })
   })
 })
