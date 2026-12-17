@@ -8,6 +8,8 @@ export function createLogger() {
   return logger
 }
 
+export const EVENT_PROCESSED = 'event-processed'
+
 export const trackEvent = (loggerInstance, type, category, properties) => {
   loggerInstance.info({
     event: {

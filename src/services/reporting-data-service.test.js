@@ -10,12 +10,14 @@ import {
   AGREEMENT_STATUS_CHANGED,
   CLAIM_SUBMITTED,
   APPLICATION_STATUS_CHANGED,
-  APPLICATION_CREATED
+  APPLICATION_CREATED,
+  UNSUBMITTED_APPLICATIONS
 } from '@defra/grants-reporting-publisher/constants'
 import { trackEvent } from '#/common/helpers/logging/logger.js'
 import { WATER_MANAGEMENT_COLUMNS } from './water-management-processor.js'
 
 vi.mock('#/common/helpers/logging/logger.js', () => ({
+  EVENT_PROCESSED: 'event-processed',
   trackEvent: vi.fn()
 }))
 
@@ -138,9 +140,9 @@ describe('reporting-data-service', () => {
 
     expect(tempDir).toBe('/tmp/reporting-data-123')
     expect(fsPromises.mkdtemp).toHaveBeenCalled()
-    expect(stringify).toHaveBeenCalledTimes(6)
-    expect(fs.createWriteStream).toHaveBeenCalledTimes(6)
-    expect(pipeline).toHaveBeenCalledTimes(6)
+    expect(stringify).toHaveBeenCalledTimes(7)
+    expect(fs.createWriteStream).toHaveBeenCalledTimes(7)
+    expect(pipeline).toHaveBeenCalledTimes(7)
     expect(mockS3Client.send).toHaveBeenCalledTimes(2)
 
     // Check if agreement was written
@@ -2143,6 +2145,50 @@ describe('reporting-data-service', () => {
 
       expect(trackEvent).toHaveBeenCalledWith(mockLogger, 'event-processed', APPLICATION_CREATED, {
         reference: 'applicationId: sfi-123, type: frps-private-beta'
+      })
+    })
+  })
+
+  describe('UNSUBMITTED_APPLICATIONS', () => {
+    it('should join the batches of a snapshot and write them to the unsubmitted-applications CSV', async () => {
+      const batch = (batchNumber, applicationId) => ({
+        datetime: '2026-12-15T00:00:03.120Z',
+        eventData: {
+          eventType: UNSUBMITTED_APPLICATIONS,
+          snapshotId: 'snapshot-1',
+          batchNumber,
+          batchCount: 2,
+          applications: [
+            {
+              applicationType: 'woodland',
+              applicationId,
+              sbi: '106284736',
+              grantVersion: '1.2.0',
+              createdAt: '2026-11-02T09:14:22.000Z',
+              lastModifiedAt: '2026-12-13T16:40:05.000Z'
+            }
+          ]
+        }
+      })
+
+      for (const event of [batch(1, 'ABC-123'), batch(2, 'DEF-456')]) {
+        mockS3Client.send.mockResolvedValueOnce({
+          Body: { transformToString: vi.fn().mockResolvedValue(JSON.stringify(event)) }
+        })
+      }
+
+      await processRawEvents(mockS3Client, [{ Key: 'batch1.json' }, { Key: 'batch2.json' }], mockLogger, mockMetrics)
+
+      // Get the unsubmitted-applications stringifier (7th call, index 6)
+      const unsubmittedStringifier = vi.mocked(stringify).mock.results[6].value
+      expect(unsubmittedStringifier.write.mock.calls.map(([row]) => row)).toEqual([
+        ['ABC-123', 'woodland', '106284736', '1.2.0', '2026-11-02T09:14:22.000Z', '2026-12-13T16:40:05.000Z'],
+        ['DEF-456', 'woodland', '106284736', '1.2.0', '2026-11-02T09:14:22.000Z', '2026-12-13T16:40:05.000Z']
+      ])
+
+      expect(trackEvent).toHaveBeenCalledTimes(1)
+      expect(trackEvent).toHaveBeenCalledWith(mockLogger, 'event-processed', UNSUBMITTED_APPLICATIONS, {
+        reference: 'applications: 2'
       })
     })
   })
