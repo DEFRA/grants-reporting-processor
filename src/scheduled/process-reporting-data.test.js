@@ -202,8 +202,16 @@ describe('process-reporting-data', () => {
         error,
         'Error running processReportingData job (attempt 3) - {}'
       )
-      expect(setTimeout).toHaveBeenCalledTimes(2)
-      expect(fsPromises.rm).toHaveBeenCalledTimes(3)
+      expect(mockServer.logger.error).toHaveBeenCalledWith(
+        error,
+        'Error running processReportingData job (attempt 4) - {}'
+      )
+      expect(mockServer.logger.error).toHaveBeenCalledWith('All retries resulted in failure for processReportingData')
+      expect(setTimeout).toHaveBeenCalledTimes(3)
+      expect(setTimeout).toHaveBeenNthCalledWith(1, 60000)
+      expect(setTimeout).toHaveBeenNthCalledWith(2, 300000)
+      expect(setTimeout).toHaveBeenNthCalledWith(3, 1200000)
+      expect(fsPromises.rm).toHaveBeenCalledTimes(4)
     })
   })
 })

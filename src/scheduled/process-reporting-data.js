@@ -18,10 +18,11 @@ export const startProcessReportingDataJob = (server) => {
   server.logger.info(`Process reporting data scheduled job started with schedule ${schedule}`)
 }
 
-// Retry failed processing after 1 minute and then 5 minutes
+// Retry failed processing after 1 minute, 5 minutes and then 20 minutes
 const ONE_MIN_MILLIS = 60_000
-const FIVE_MIN_MILLIS = 300_000
-const RETRY_DELAYS = [ONE_MIN_MILLIS, FIVE_MIN_MILLIS]
+const FIVE_MIN_MILLIS = 5 * ONE_MIN_MILLIS
+const TWENTY_MIN_MILLIS = 20 * ONE_MIN_MILLIS
+const RETRY_DELAYS = [ONE_MIN_MILLIS, FIVE_MIN_MILLIS, TWENTY_MIN_MILLIS]
 
 export const processReportingDataJob = async (server) => {
   let attempt = 0
@@ -91,6 +92,7 @@ export const processReportingDataJob = async (server) => {
       await cleanupTempDir(server, tempDir)
     }
   }
+  server.logger.error('All retries resulted in failure for processReportingData')
 }
 
 const uploadFiles = async (server, tempDir, dirFiles, dstFolder, outboundClient) => {
