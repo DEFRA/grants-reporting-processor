@@ -166,6 +166,43 @@ describe('process-reporting-data', () => {
       )
     })
 
+    it('should sort files oldest first when some file names also carry a message id', async () => {
+      const mockFiles = [
+        { Key: 'grants/AGREEMENT_STATUS_CHANGED/1700000000002-0a1b2c3d-1111-4222-8333-444444444444.json' },
+        { Key: 'grants/AGREEMENT_STATUS_CHANGED/1700000000003.json' },
+        { Key: 'grants/AGREEMENT_STATUS_CHANGED/1700000000000-ffffffff-1111-4222-8333-444444444444.json' },
+        { Key: 'grants/AGREEMENT_STATUS_CHANGED/1700000000001.json' }
+      ]
+      listAllFiles.mockResolvedValue(mockFiles)
+      processRawEvents.mockResolvedValue('/tmp/reporting-data-123')
+
+      const mockS3Client = {
+        send: vi.fn().mockResolvedValue({})
+      }
+      initialiseClient.mockReturnValue(mockS3Client)
+      createS3Client.mockReturnValue(mockS3Client)
+
+      config.get.mockImplementation((key) => {
+        if (key === 'aws.s3.grantsEventsPrefix') return 'custom-prefix'
+        if (key === 'cdpEnvironment') return 'dev'
+        return null
+      })
+
+      await processReportingDataJob(mockServer)
+
+      expect(processRawEvents).toHaveBeenCalledWith(
+        mockS3Client,
+        [
+          { Key: 'grants/AGREEMENT_STATUS_CHANGED/1700000000000-ffffffff-1111-4222-8333-444444444444.json' },
+          { Key: 'grants/AGREEMENT_STATUS_CHANGED/1700000000001.json' },
+          { Key: 'grants/AGREEMENT_STATUS_CHANGED/1700000000002-0a1b2c3d-1111-4222-8333-444444444444.json' },
+          { Key: 'grants/AGREEMENT_STATUS_CHANGED/1700000000003.json' }
+        ],
+        mockServer.logger,
+        mockServer.metrics
+      )
+    })
+
     it('should not call processRawEvents if no files found', async () => {
       listAllFiles.mockResolvedValue([])
 

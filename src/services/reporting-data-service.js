@@ -11,11 +11,19 @@ import {
   AGREEMENT_STATUS_CHANGED,
   CLAIM_SUBMITTED,
   APPLICATION_STATUS_CHANGED,
-  APPLICATION_CREATED
+  APPLICATION_CREATED,
+  UNSUBMITTED_APPLICATIONS
 } from '@defra/grants-reporting-publisher/constants'
 import { trackEvent } from '#/common/helpers/logging/logger.js'
 import { valueOrEmptyString } from '#/common/helpers/utils.js'
 import { WATER_MANAGEMENT_COLUMNS, processWaterManagementApplication } from './water-management-processor.js'
+import {
+  UNSUBMITTED_APPLICATIONS_COLUMNS,
+  createUnsubmittedApplicationsSnapshots,
+  holdBackUnsubmittedApplications,
+  logUnsubmittedApplicationsSnapshot,
+  unsubmittedApplicationRows
+} from './unsubmitted-applications-processor.js'
 
 const CSV_FILES = {
   agreements: [
@@ -41,7 +49,8 @@ const CSV_FILES = {
   ],
   transactional: ['Reference', 'Status', 'Event_dt', 'User_id'],
   parcels: ['Agreement_ID', 'Parcel_reference'],
-  'water-management-applications': WATER_MANAGEMENT_COLUMNS
+  'water-management-applications': WATER_MANAGEMENT_COLUMNS,
+  'unsubmitted-applications': UNSUBMITTED_APPLICATIONS_COLUMNS
 }
 
 const AGREEMENT_STATUS_INDEX = 3
@@ -77,6 +86,7 @@ export const processRawEvents = async (s3Client, files, logger, metrics) => {
   const agreementRows = new Map()
   const partialOptionsRows = new Map()
   const flushedOptionsAgreements = new Set()
+  const unsubmittedApplicationsSnapshots = createUnsubmittedApplicationsSnapshots()
 
   try {
     // Create temp directory for CSV files
@@ -108,10 +118,12 @@ export const processRawEvents = async (s3Client, files, logger, metrics) => {
 
         writeOrHoldBackRow({
           eventData: event.eventData,
+          publishedAt: event.datetime,
           targets,
           agreementRows,
           partialOptionsRows,
           flushedOptionsAgreements,
+          unsubmittedApplicationsSnapshots,
           metrics,
           logger,
           fileKey: file.Key
@@ -129,6 +141,11 @@ export const processRawEvents = async (s3Client, files, logger, metrics) => {
       for (const rowData of optionsRows) {
         targets['optiondata'].stringifier.write(rowData)
       }
+    }
+
+    logUnsubmittedApplicationsSnapshot(unsubmittedApplicationsSnapshots, logger)
+    for (const rowData of unsubmittedApplicationRows(unsubmittedApplicationsSnapshots)) {
+      targets['unsubmitted-applications'].stringifier.write(rowData)
     }
 
     // Finalise all CSV stringifiers
@@ -162,10 +179,12 @@ const cleanupTempDir = async (tempDir, logger) => {
 
 const writeOrHoldBackRow = ({
   eventData,
+  publishedAt,
   targets,
   agreementRows,
   partialOptionsRows,
   flushedOptionsAgreements,
+  unsubmittedApplicationsSnapshots,
   metrics,
   logger,
   fileKey
@@ -207,6 +226,11 @@ const writeOrHoldBackRow = ({
     })
     trackEvent(logger, EVENT_PROCESSED, APPLICATION_CREATED, {
       reference: `applicationId: ${eventData.applicationId}, type: ${eventData.applicationType}`
+    })
+  } else if (eventData.eventType === UNSUBMITTED_APPLICATIONS) {
+    holdBackUnsubmittedApplications(eventData, fileKey, publishedAt, unsubmittedApplicationsSnapshots)
+    trackEvent(logger, EVENT_PROCESSED, UNSUBMITTED_APPLICATIONS, {
+      reference: `fileKey: ${fileKey}, applications: ${eventData.applications.length}`
     })
   } else {
     throw new Error(`Unknown event type: ${eventData.eventType}`)
