@@ -90,8 +90,7 @@ export const WATER_MANAGEMENT_COLUMNS = [
 ]
 
 export const processWaterManagementApplication = (eventData) => {
-  const payload = eventData.applicationPayload
-  const applicant = payload.applicant || {}
+  const applicant = eventData.applicationPayload.applicant || {}
   const business = applicant.business || {}
 
   return WATER_MANAGEMENT_COLUMNS.map((column) => {
@@ -109,13 +108,25 @@ export const processWaterManagementApplication = (eventData) => {
       case 'CRN':
         return valueOrEmptyString(eventData.crn)
       default: {
-        return handleOtherColumns(column, payload)
+        return handleOtherColumns(column, eventData)
       }
     }
   })
 }
 
-function handleOtherColumns(column, payload) {
+export const handleOptionalAnswerColumn = (column, eventData) => {
+  const value = eventData[column]
+  return valueOrEmptyString(value)
+}
+
+export const handleBusinessNameColumn = (column, eventData) => {
+  const business = eventData.applicationPayload?.applicant?.business || {}
+  return valueOrEmptyString(business[column])
+}
+
+export function handleOtherColumns(column, eventData) {
+  const payload = eventData.applicationPayload
+
   const pattern = /^reservoir\d/i
 
   if (pattern.test(column)) {
