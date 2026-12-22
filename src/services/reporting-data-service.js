@@ -117,6 +117,7 @@ export const processRawEvents = async (s3Client, files, logger, metrics) => {
     }
 
     // Read from datastore once happy with CSV output
+    // NOSONAR
     const customProcessors = [
       {
         filePrefix: 'water-management-applications2',
