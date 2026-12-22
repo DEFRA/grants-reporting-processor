@@ -177,6 +177,16 @@ export const config = convict({
       }
     }
   },
+  processing: {
+    applicationStatusEvent: {
+      applicationTypes: {
+        doc: 'Specifies which application types are processed when an application status event is processed',
+        format: Array,
+        default: ['water-management'],
+        env: 'PROCESSING_APP_STATUS_EVENT_APP_TYPES'
+      }
+    }
+  },
   microsoft: {
     azure: {
       tenantId: {

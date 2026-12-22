@@ -82,6 +82,7 @@ describe('reporting-data-service', () => {
       if (key === 'aws.endpointUrl') return 'http://localhost:4566'
       if (key === 'aws.s3.forcePathStyle') return true
       if (key === 'aws.s3.rawBucketName') return 'raw-bucket'
+      if (key === 'processing.applicationStatusEvent.applicationTypes') return ['water-management']
       return null
     })
   })
@@ -140,9 +141,9 @@ describe('reporting-data-service', () => {
 
     expect(tempDir).toBe('/tmp/reporting-data-123')
     expect(fsPromises.mkdtemp).toHaveBeenCalled()
-    expect(stringify).toHaveBeenCalledTimes(7)
-    expect(fs.createWriteStream).toHaveBeenCalledTimes(7)
-    expect(pipeline).toHaveBeenCalledTimes(7)
+    expect(stringify).toHaveBeenCalledTimes(8)
+    expect(fs.createWriteStream).toHaveBeenCalledTimes(8)
+    expect(pipeline).toHaveBeenCalledTimes(8)
     expect(mockS3Client.send).toHaveBeenCalledTimes(2)
 
     // Check if agreement was written
@@ -2190,6 +2191,239 @@ describe('reporting-data-service', () => {
       expect(trackEvent).toHaveBeenCalledWith(mockLogger, 'event-processed', UNSUBMITTED_APPLICATIONS, {
         reference: 'applications: 2'
       })
+    })
+  })
+
+  describe('customProcessors', () => {
+    it('should process custom processors and write to custom CSV files', async () => {
+      const eventData = {
+        eventType: APPLICATION_CREATED,
+        applicationType: 'water-management',
+        applicationId: 'water-456',
+        applicationReceiptDate: '2026-12-18T12:00:00.000Z',
+        sbi: 'sbi',
+        applicantName: 'applicantName',
+        crn: 'crn',
+        applicationPayload: {
+          applicant: {
+            business: {
+              name: 'name'
+            }
+          },
+          businessDetailsUpToDate: 'Yes',
+          yourLegalStatus: 'Limited Company',
+          companyNumber: '12345678',
+          charityNumber: '87654321',
+          sectorsIrrigated: ['Agriculture'],
+          projectLocated__easting: '123456',
+          projectLocated__northing: '654321',
+          projectLocatedDescription: 'A field',
+          confirmCorrectLocationSelected: 'Yes',
+          workStartedYet: 'No',
+          eligibleOrganisation: 'Yes',
+          organisationType: 'Farm',
+          businessesUsingWater: 'One',
+          whereWaterWillComeFrom: 'River',
+          havePlanningPermission: 'Yes',
+          planningPermissionReferenceNumber: 'PLAN-123',
+          confirmWillGetPlanningPermission: 'Yes',
+          haveAbstractionLicence: 'Yes',
+          abstractionLicenceConsentNumber: 'ABS-123',
+          confirmWillGetAbstractionLicence: 'Yes',
+          confirmWantToContinueOnScorePage: 'Yes',
+          confirmConsultedWithTenants: 'Yes',
+          confirmHaveTenancyAgreement: 'Yes',
+          confirmHaveAgreements: 'Yes',
+          expectedProjectStartDate__month: '03',
+          expectedProjectStartDate__year: '2027',
+          itemsPlanningToInstall: ['Pump', 'Pipe'],
+          moreThanOneReservoir: 'No',
+          understandNoGuaranteedSuccessOnEstimatedCostPage: 'Yes',
+          acceptTermsAndConditionsOnSubmitApplicationPage: 'Yes',
+          detailsConfirmedAt: '2026-12-18T12:00:00.000Z',
+          totalScore: '100',
+          sectorScore: '20',
+          scarcityScore: '30',
+          collaborationScore: '25',
+          planningAbstractionScore: '25',
+          reservoirs: [
+            {
+              name: 'Res 1',
+              type: 'Concrete',
+              size: '1000',
+              reservoirHighCostPerUnit: '10',
+              reservoirLowCostPerUnit: '5',
+              cost: '7500'
+            },
+            {
+              name: 'Res 2',
+              type: 'Earth',
+              size: '2000',
+              reservoirHighCostPerUnit: '8',
+              reservoirLowCostPerUnit: '4',
+              cost: '15000'
+            },
+            {
+              name: 'Res 3',
+              type: 'Plastic',
+              size: '500',
+              reservoirHighCostPerUnit: '12',
+              reservoirLowCostPerUnit: '6',
+              cost: '5000'
+            },
+            {
+              name: 'Res 4',
+              type: 'Steel',
+              size: '1500',
+              reservoirHighCostPerUnit: '15',
+              reservoirLowCostPerUnit: '7',
+              cost: '20000'
+            }
+          ],
+          reservoirCost: '7500',
+          waterStorageCapacity: '1000',
+          waterDistributionLength: '500',
+          distNetworkCostPerUnit: '2',
+          waterDistributionNetworkCost: '1000',
+          tanksCostPerUnit: '5',
+          waterTanksCost: '2000',
+          totalEstimatedCost: '10500',
+          estimatedMaxGrantBeforeReduction: '4200',
+          estimatedMaxGrant: '4000',
+          minGrantReached: 'Yes',
+          maxGrantReached: 'No',
+          guidanceRead: 'Yes',
+          applicationConfirmation: 'Confirmed'
+        }
+      }
+
+      mockS3Client.send.mockResolvedValue({
+        Body: {
+          transformToString: vi.fn().mockResolvedValue(JSON.stringify({ eventData }))
+        }
+      })
+
+      await processRawEvents(mockS3Client, [{ Key: 'custom.json' }], mockLogger, mockMetrics)
+
+      // this will match on the bespoke processor output for now,
+      // will still pass when it matches on the custom processor in the next commit
+      const stringifierInstances = vi.mocked(stringify).mock.results.map((r) => r.value)
+      const wm2Stringifier = stringifierInstances.find((s) => {
+        const matchingCall = s.write.mock.calls.find((call) => call[0].includes('water-456'))
+        return matchingCall !== undefined
+      })
+
+      expect(wm2Stringifier).toBeDefined()
+      expect(wm2Stringifier.write).toHaveBeenCalledWith([
+        'water-456',
+        '2026-12-18T12:00:00.000Z',
+        'sbi',
+        'name',
+        'applicantName',
+        'crn',
+        'Yes',
+        'Limited Company',
+        '12345678',
+        '87654321',
+        'Agriculture',
+        '123456',
+        '654321',
+        'A field',
+        'Yes',
+        'No',
+        'Yes',
+        'Farm',
+        'One',
+        'River',
+        'Yes',
+        'PLAN-123',
+        'Yes',
+        'Yes',
+        'ABS-123',
+        'Yes',
+        'Yes',
+        'Yes',
+        'Yes',
+        'Yes',
+        '03',
+        '2027',
+        'Pump|Pipe',
+        'No',
+        'Yes',
+        'Yes',
+        '2026-12-18T12:00:00.000Z',
+        '100',
+        '20',
+        '30',
+        '25',
+        '25',
+        'Res 1',
+        'Concrete',
+        '1000',
+        '10',
+        '5',
+        '7500',
+        'Res 2',
+        'Earth',
+        '2000',
+        '8',
+        '4',
+        '15000',
+        'Res 3',
+        'Plastic',
+        '500',
+        '12',
+        '6',
+        '5000',
+        'Res 4',
+        'Steel',
+        '1500',
+        '15',
+        '7',
+        '20000',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '7500',
+        '1000',
+        '500',
+        '2',
+        '1000',
+        '5',
+        '2000',
+        '10500',
+        '4200',
+        '4000',
+        'Yes',
+        'No',
+        'Yes',
+        'Confirmed'
+      ])
+    })
+
+    it('should filter events for custom processors if filter values do not match', async () => {
+      const eventData = {
+        eventType: APPLICATION_CREATED,
+        applicationType: 'other-type',
+        applicationId: 'water-456'
+      }
+
+      mockS3Client.send.mockResolvedValue({
+        Body: {
+          transformToString: vi.fn().mockResolvedValue(JSON.stringify({ eventData }))
+        }
+      })
+
+      await processRawEvents(mockS3Client, [{ Key: 'custom-filtered.json' }], mockLogger, mockMetrics)
+
+      const stringifierInstances = vi.mocked(stringify).mock.results.map((r) => r.value)
+      const wm2Stringifier = stringifierInstances.find((s) =>
+        s.write.mock.calls.some((call) => call[0].includes('water-456'))
+      )
+      expect(wm2Stringifier).toBeUndefined()
     })
   })
 })
