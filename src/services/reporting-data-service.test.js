@@ -2859,6 +2859,7 @@ describe('reporting-data-service', () => {
         'Yes',
         'Confirmed'
       ])
+      expect(wm2Stringifier.end).toHaveBeenCalled()
     })
 
     it('should filter events for custom processors if filter values do not match', async () => {
@@ -2881,6 +2882,7 @@ describe('reporting-data-service', () => {
         s.write.mock.calls.some((call) => call[0].includes('water-456'))
       )
       expect(wm2Stringifier).toBeUndefined()
+      stringifierInstances.forEach((s) => expect(s.end).toHaveBeenCalled())
     })
   })
 })
