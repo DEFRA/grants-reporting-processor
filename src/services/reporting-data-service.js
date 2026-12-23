@@ -16,7 +16,13 @@ import {
 } from '@defra/grants-reporting-publisher/constants'
 import { EVENT_PROCESSED, trackEvent } from '#/common/helpers/logging/logger.js'
 import { valueOrEmptyString } from '#/common/helpers/utils.js'
-import { WATER_MANAGEMENT_COLUMNS, processWaterManagementApplication } from './water-management-processor.js'
+import {
+  WATER_MANAGEMENT_COLUMNS,
+  processWaterManagementApplication,
+  handleOtherColumns,
+  handleOptionalAnswerColumn,
+  handleBusinessNameColumn
+} from './water-management-processor.js'
 import {
   UNSUBMITTED_APPLICATIONS_COLUMNS,
   createUnsubmittedApplicationsSnapshots,
@@ -24,6 +30,7 @@ import {
   trackUnsubmittedApplicationsSnapshot,
   unsubmittedApplicationRows
 } from './unsubmitted-applications-processor.js'
+import { getAllReportingProcessors } from '#/repositories/reporting-processors-repository.js'
 
 const CSV_FILES = {
   agreements: [
@@ -49,8 +56,14 @@ const CSV_FILES = {
   ],
   transactional: ['Reference', 'Status', 'Event_dt', 'User_id'],
   parcels: ['Agreement_ID', 'Parcel_reference'],
-  'water-management-applications': WATER_MANAGEMENT_COLUMNS,
+  'water-management-applications-old': WATER_MANAGEMENT_COLUMNS,
   'unsubmitted-applications': UNSUBMITTED_APPLICATIONS_COLUMNS
+}
+
+const transforms = {
+  handleOptionalAnswerColumn: (eventField, eventData) => handleOptionalAnswerColumn(eventField, eventData),
+  handleBusinessNameColumn: (eventField, eventData) => handleBusinessNameColumn(eventField, eventData),
+  handleOtherColumns: (eventField, eventData) => handleOtherColumns(eventField, eventData)
 }
 
 const AGREEMENT_STATUS_INDEX = 3
@@ -76,9 +89,10 @@ const createCsvFilename = (prefix) => {
  * @param {Array<Object>} files List of files from S3 to process.
  * @param {Object} logger Logger instance.
  * @param {Object} metrics Metrics instance.
+ * @param db
  * @returns {Promise<string>} Path to the temporary directory containing the generated CSV files.
  */
-export const processRawEvents = async (s3Client, files, logger, metrics) => {
+export const processRawEvents = async (s3Client, files, logger, metrics, db) => {
   let tempDir
   const activeStreams = []
   const agreementRows = new Map()
@@ -104,6 +118,8 @@ export const processRawEvents = async (s3Client, files, logger, metrics) => {
       activeStreams.push(streamPipeline)
     }
 
+    const customProcessorTargets = await initialiseCustomProcessors(db, tempDir, activeStreams)
+
     for (const file of files) {
       try {
         const getParams = {
@@ -114,8 +130,11 @@ export const processRawEvents = async (s3Client, files, logger, metrics) => {
         const content = await response.Body.transformToString()
         const event = JSON.parse(content)
 
+        const eventData = event.eventData
+
+        // standard report processing of event
         writeOrHoldBackRow({
-          eventData: event.eventData,
+          eventData,
           publishedAt: event.datetime,
           targets,
           agreementRows,
@@ -126,6 +145,9 @@ export const processRawEvents = async (s3Client, files, logger, metrics) => {
           logger,
           fileKey: file.Key
         })
+
+        // custom report processing of event
+        processEventWithCustomProcessors(customProcessorTargets, eventData)
       } catch (fileError) {
         logger.error(fileError, `Failed to process individual file - ${file.Key}`)
       }
@@ -326,7 +348,8 @@ const writeClaimStatusEvent = (targets, eventData) => {
 }
 
 const writeApplicationStatusEvent = (targets, eventData) => {
-  if (eventData.applicationType === 'water-management') {
+  const appStatusEventAppTypes = config.get('processing.applicationStatusEvent.applicationTypes')
+  if (appStatusEventAppTypes.includes(eventData.applicationType)) {
     // Write to transactional CSV
     targets['transactional'].stringifier.write([
       eventData.applicationId,
@@ -388,6 +411,41 @@ const writeClaimSubmittedEvent = (targets, eventData) => {
 const writeApplicationCreatedEvent = ({ targets, eventData }) => {
   if (eventData.applicationType === 'water-management') {
     const row = processWaterManagementApplication(eventData)
-    targets['water-management-applications'].stringifier.write(row)
+    targets['water-management-applications-old'].stringifier.write(row)
+  }
+}
+
+const initialiseCustomProcessors = async (db, tempDir, activeStreams) => {
+  const customProcessors = await getAllReportingProcessors(db)
+  const customProcessorTargets = {}
+  for (const customProcessor of customProcessors) {
+    const columns = customProcessor.columnDefinitions.map(({ target }) => target)
+    const stringifier = stringify({ header: true, columns })
+    const fileName = createCsvFilename(customProcessor.name)
+    const filePath = join(tempDir, fileName)
+    const writeStream = createWriteStream(filePath)
+    const streamPipeline = pipeline(stringifier, writeStream)
+
+    customProcessorTargets[customProcessor.name] = { stringifier, streamPipeline, ...customProcessor }
+    activeStreams.push(streamPipeline)
+  }
+  return customProcessorTargets
+}
+
+const processEventWithCustomProcessors = (customProcessorTargets, eventData) => {
+  for (const customProcessorTarget of Object.values(customProcessorTargets)) {
+    if (customProcessorTarget.eventType === eventData.eventType) {
+      const { eventFilterField, eventFilterValues, columnDefinitions } = customProcessorTarget
+
+      if (eventFilterField && !eventFilterValues?.includes(eventData[eventFilterField])) {
+        continue
+      }
+
+      const row = columnDefinitions.map(({ source, transform }) => {
+        const rawValue = eventData[source]
+        return transform ? transforms[transform](source, eventData) : rawValue
+      })
+      customProcessorTarget.stringifier.write(row)
+    }
   }
 }

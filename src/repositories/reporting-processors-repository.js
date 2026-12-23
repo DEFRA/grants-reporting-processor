@@ -13,3 +13,8 @@ export const storeReportingProcessorsDocument = async (data, db) => {
 export const deleteReportingProcessorsDocument = async (grant, db) => {
   return db.collection(REPORTING_PROCESSORS_COLLECTION).deleteOne({ [GRANT_INDEX]: grant })
 }
+
+export const getAllReportingProcessors = async (db) => {
+  const documents = await db.collection(REPORTING_PROCESSORS_COLLECTION).find({}).toArray()
+  return documents.flatMap((doc) => doc.processors)
+}

@@ -47,9 +47,9 @@ describe('processConfigMessage', () => {
     const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
     const mockContent = [
       {
-        name: 'water-management-applications-processor',
-        outputFileNamePrefix: 'water-management-applications',
-        columnDefinitions: [{ columnName: 'crn', eventField: 'crn', handlerType: 'valueOrEmptyString' }]
+        name: 'water-management-applications',
+        eventType: 'APPLICATION_CREATED',
+        columnDefinitions: [{ target: 'crn', source: 'crn', transform: 'handleOptionalAnswerColumn' }]
       }
     ]
     getJsonObject.mockResolvedValueOnce(mockContent)
@@ -138,9 +138,9 @@ describe('processConfigMessage', () => {
     repo.getReportingProcessorsDocument.mockResolvedValueOnce({ version: '1.0.0' })
     const mockContent = [
       {
-        name: 'water-management-applications-processor',
-        outputFileNamePrefix: 'water-management-applications',
-        columnDefinitions: [{ columnName: 'crn', eventField: 'crn', handlerType: 'valueOrEmptyString' }]
+        name: 'water-management-applications',
+        eventType: 'APPLICATION_CREATED',
+        columnDefinitions: [{ target: 'crn', source: 'crn', transform: 'handleOptionalAnswerColumn' }]
       }
     ]
     getJsonObject.mockResolvedValueOnce(mockContent)
@@ -156,9 +156,9 @@ describe('processConfigMessage', () => {
     repo.getReportingProcessorsDocument.mockResolvedValueOnce({ version: '1.0.0' })
     const mockContent = [
       {
-        name: 'water-management-applications-processor',
-        outputFileNamePrefix: 'water-management-applications',
-        columnDefinitions: [{ columnName: 'crn', eventField: 'crn', handlerType: 'valueOrEmptyString' }]
+        name: 'water-management-applications',
+        eventType: 'APPLICATION_CREATED',
+        columnDefinitions: [{ target: 'crn', source: 'crn', transform: 'handleOptionalAnswerColumn' }]
       }
     ]
     getJsonObject.mockResolvedValueOnce(mockContent)
@@ -174,9 +174,9 @@ describe('processConfigMessage', () => {
     repo.getReportingProcessorsDocument.mockResolvedValueOnce(null)
     const mockContent = [
       {
-        name: 'water-management-applications-processor',
-        outputFileNamePrefix: 'water-management-applications',
-        columnDefinitions: [{ columnName: 'crn', eventField: 'crn', handlerType: 'valueOrEmptyString' }]
+        name: 'water-management-applications',
+        eventType: 'APPLICATION_CREATED',
+        columnDefinitions: [{ target: 'crn', source: 'crn', transform: 'handleOptionalAnswerColumn' }]
       }
     ]
     getJsonObject.mockResolvedValueOnce(mockContent)
@@ -191,9 +191,9 @@ describe('processConfigMessage', () => {
     const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
     const mockContent = [
       {
-        name: 'water-management-applications-processor',
-        outputFileNamePrefix: 'water-management-applications',
-        columnDefinitions: [{ columnName: 'crn', eventField: 'crn' }]
+        name: 'water-management-applications',
+        eventType: 'APPLICATION_CREATED',
+        columnDefinitions: [{ target: 'crn', source: 'crn' }]
       }
     ]
     getJsonObject.mockResolvedValueOnce(mockContent)
@@ -213,9 +213,9 @@ describe('processConfigMessage', () => {
     const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
     const mockContent = [
       {
-        name: 'water-management-applications-processor',
-        outputFileNamePrefix: 'water-management-applications',
-        columnDefinitions: [{ columnName: 'crn', eventField: 'crn', handlerType: 'wrapValueWithComma' }]
+        name: 'water-management-applications',
+        eventType: 'APPLICATION_CREATED',
+        columnDefinitions: [{ target: 'crn', source: 'crn', transform: 'handleOtherColumns' }]
       }
     ]
     getJsonObject.mockResolvedValueOnce(mockContent)
@@ -236,7 +236,7 @@ describe('processConfigMessage', () => {
     const invalidContent = [
       {
         // name missing
-        outputFileNamePrefix: 'water-management-applications'
+        eventType: 'APPLICATION_CREATED'
         // columnDefinitions missing
       }
     ]
@@ -255,5 +255,82 @@ describe('processConfigMessage', () => {
       'Unable to process notification for grant: grant1, version: 1.0.0, status: active'
     )
     expect(repo.storeReportingProcessorsDocument).not.toHaveBeenCalled()
+  })
+
+  it('should fail validation if eventFilterField is present but eventFilterValues is missing', async () => {
+    const message = ['grant1/1.0.0/reporting/processors.json']
+    const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
+    const invalidContent = [
+      {
+        name: 'water-management-applications',
+        eventType: 'APPLICATION_CREATED',
+        eventFilterField: 'status',
+        columnDefinitions: [{ target: 'crn', source: 'crn' }]
+      }
+    ]
+    getJsonObject.mockResolvedValueOnce(invalidContent)
+
+    await processConfigMessage(message, mockLogger, attributesWithS3, sentTimestamp, mockDb)
+
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isJoi: true,
+        details: expect.arrayContaining([
+          expect.objectContaining({
+            message: '"[0]" contains [eventFilterField] without its required peers [eventFilterValues]'
+          })
+        ])
+      }),
+      'Unable to process notification for grant: grant1, version: 1.0.0, status: active'
+    )
+    expect(repo.storeReportingProcessorsDocument).not.toHaveBeenCalled()
+  })
+
+  it('should fail validation if eventFilterValues is present but eventFilterField is missing', async () => {
+    const message = ['grant1/1.0.0/reporting/processors.json']
+    const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
+    const invalidContent = [
+      {
+        name: 'water-management-applications',
+        eventType: 'APPLICATION_CREATED',
+        eventFilterValues: ['SUBMITTED'],
+        columnDefinitions: [{ target: 'crn', source: 'crn' }]
+      }
+    ]
+    getJsonObject.mockResolvedValueOnce(invalidContent)
+
+    await processConfigMessage(message, mockLogger, attributesWithS3, sentTimestamp, mockDb)
+
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isJoi: true,
+        details: expect.arrayContaining([
+          expect.objectContaining({
+            message: '"[0]" contains [eventFilterValues] without its required peers [eventFilterField]'
+          })
+        ])
+      }),
+      'Unable to process notification for grant: grant1, version: 1.0.0, status: active'
+    )
+    expect(repo.storeReportingProcessorsDocument).not.toHaveBeenCalled()
+  })
+
+  it('should pass validation if both eventFilterField and eventFilterValues are present', async () => {
+    const message = ['grant1/1.0.0/reporting/processors.json']
+    const attributesWithS3 = { ...defaultAttributes, path: 'my-bucket' }
+    const validContent = [
+      {
+        name: 'water-management-applications',
+        eventType: 'APPLICATION_CREATED',
+        eventFilterField: 'status',
+        eventFilterValues: ['SUBMITTED'],
+        columnDefinitions: [{ target: 'crn', source: 'crn' }]
+      }
+    ]
+    getJsonObject.mockResolvedValueOnce(validContent)
+
+    await processConfigMessage(message, mockLogger, attributesWithS3, sentTimestamp, mockDb)
+
+    expect(repo.storeReportingProcessorsDocument).toHaveBeenCalled()
   })
 })

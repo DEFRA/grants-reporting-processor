@@ -117,7 +117,13 @@ describe('process-reporting-data', () => {
         bucketNameOverride: 'raw-bucket'
       })
       expect(listAllFiles).toHaveBeenCalledWith(mockServer.logger, 'grants')
-      expect(processRawEvents).toHaveBeenCalledWith(mockS3Client, mockFiles, mockServer.logger, mockServer.metrics)
+      expect(processRawEvents).toHaveBeenCalledWith(
+        mockS3Client,
+        mockFiles,
+        mockServer.logger,
+        mockServer.metrics,
+        mockServer.db
+      )
       expect(fsPromises.readdir).toHaveBeenCalledWith('/tmp/reporting-data-123')
       expect(mockServer.sharepoint.createDirectory).toHaveBeenCalledWith(
         expect.stringMatching(/^Reporting\/dev\/\d{4}\/\d{2}$/)
@@ -167,7 +173,8 @@ describe('process-reporting-data', () => {
           { Key: 'grants/AGREEMENT_STATUS_CHANGED/1700000000002.json' }
         ],
         mockServer.logger,
-        mockServer.metrics
+        mockServer.metrics,
+        mockServer.db
       )
     })
 
@@ -204,7 +211,8 @@ describe('process-reporting-data', () => {
           { Key: 'grants/AGREEMENT_STATUS_CHANGED/1700000000003.json' }
         ],
         mockServer.logger,
-        mockServer.metrics
+        mockServer.metrics,
+        mockServer.db
       )
     })
 
@@ -249,6 +257,32 @@ describe('process-reporting-data', () => {
       expect(setTimeout).toHaveBeenNthCalledWith(2, 300000)
       expect(setTimeout).toHaveBeenNthCalledWith(3, 1200000)
       expect(fsPromises.rm).toHaveBeenCalledTimes(4)
+    })
+
+    it('should log an error and return if no files generated', async () => {
+      listAllFiles.mockResolvedValue([{ Key: 'file1.json' }])
+      processRawEvents.mockResolvedValue('/tmp/reporting-data-123')
+      fsPromises.readdir.mockResolvedValue([])
+
+      await processReportingDataJob(mockServer)
+
+      expect(mockServer.logger.info).toHaveBeenCalledWith('No files generated')
+      expect(fsPromises.rm).toHaveBeenCalledWith('/tmp/reporting-data-123', expect.any(Object))
+    })
+
+    it('should log an error and handle cleanup failure', async () => {
+      const mockTempDir = '/tmp/reporting-data-123'
+      const error = new Error('Process failure')
+      const rmError = new Error('RM failure')
+
+      listAllFiles.mockResolvedValue([{ Key: 'file1.json' }])
+      processRawEvents.mockResolvedValue(mockTempDir)
+      fsPromises.readdir.mockRejectedValue(error)
+      fsPromises.rm.mockRejectedValue(rmError)
+
+      await processReportingDataJob(mockServer)
+
+      expect(mockServer.logger.error).toHaveBeenCalledWith(rmError, 'Failed to clean up temporary directory')
     })
   })
 })

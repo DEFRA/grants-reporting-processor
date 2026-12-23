@@ -1,4 +1,12 @@
 import {
+  AGREEMENT_CREATED,
+  AGREEMENT_STATUS_CHANGED,
+  APPLICATION_CREATED,
+  APPLICATION_STATUS_CHANGED,
+  CLAIM_SUBMITTED,
+  UNSUBMITTED_APPLICATIONS
+} from '@defra/grants-reporting-publisher/constants'
+import {
   storeReportingProcessorsDocument,
   deleteReportingProcessorsDocument,
   getReportingProcessorsDocument
@@ -13,17 +21,30 @@ const processorsSchema = Joi.array()
   .items(
     Joi.object({
       name: Joi.string().required(),
-      outputFileNamePrefix: Joi.string().required(),
+      eventType: Joi.string()
+        .valid(
+          AGREEMENT_CREATED,
+          AGREEMENT_STATUS_CHANGED,
+          APPLICATION_CREATED,
+          APPLICATION_STATUS_CHANGED,
+          CLAIM_SUBMITTED,
+          UNSUBMITTED_APPLICATIONS
+        )
+        .required(),
+      eventFilterField: Joi.string().optional(),
+      eventFilterValues: Joi.array().items(Joi.string()).optional(),
       columnDefinitions: Joi.array()
         .items(
           Joi.object({
-            columnName: Joi.string().required(),
-            eventField: Joi.string().required(),
-            handlerType: Joi.string().valid('valueOrEmptyString', 'wrapValueWithComma').optional()
+            target: Joi.string().required(),
+            source: Joi.string().required(),
+            transform: Joi.string()
+              .valid('handleOptionalAnswerColumn', 'handleBusinessNameColumn', 'handleOtherColumns')
+              .optional()
           })
         )
         .required()
-    })
+    }).and('eventFilterField', 'eventFilterValues')
   )
   .required()
 
