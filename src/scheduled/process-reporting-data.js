@@ -52,7 +52,7 @@ export const processReportingDataJob = async (server) => {
       files.sort((a, b) => a.Key.localeCompare(b.Key))
 
       // Process events and generate CSV files
-      tempDir = await processRawEvents(s3Client, files, server.logger, server.metrics)
+      tempDir = await processRawEvents(s3Client, files, server.logger, server.metrics, server.db)
 
       const dirFiles = await readdir(tempDir)
       if (dirFiles.length === 0) {

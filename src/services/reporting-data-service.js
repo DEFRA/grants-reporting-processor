@@ -15,7 +15,7 @@ import {
   UNSUBMITTED_APPLICATIONS
 } from '@defra/grants-reporting-publisher/constants'
 import { EVENT_PROCESSED, trackEvent } from '#/common/helpers/logging/logger.js'
-import { valueOrEmptyString, customProcessors } from '#/common/helpers/utils.js'
+import { valueOrEmptyString } from '#/common/helpers/utils.js'
 import {
   WATER_MANAGEMENT_COLUMNS,
   processWaterManagementApplication,
@@ -30,6 +30,7 @@ import {
   trackUnsubmittedApplicationsSnapshot,
   unsubmittedApplicationRows
 } from './unsubmitted-applications-processor.js'
+import { getAllReportingProcessors } from '#/repositories/reporting-processors-repository.js'
 
 const CSV_FILES = {
   agreements: [
@@ -88,9 +89,10 @@ const createCsvFilename = (prefix) => {
  * @param {Array<Object>} files List of files from S3 to process.
  * @param {Object} logger Logger instance.
  * @param {Object} metrics Metrics instance.
+ * @param db
  * @returns {Promise<string>} Path to the temporary directory containing the generated CSV files.
  */
-export const processRawEvents = async (s3Client, files, logger, metrics) => {
+export const processRawEvents = async (s3Client, files, logger, metrics, db) => {
   let tempDir
   const activeStreams = []
   const agreementRows = new Map()
@@ -116,6 +118,7 @@ export const processRawEvents = async (s3Client, files, logger, metrics) => {
       activeStreams.push(streamPipeline)
     }
 
+    const customProcessors = await getAllReportingProcessors(db)
     const customProcessorTargets = {}
     for (const customProcessor of customProcessors) {
       const columns = customProcessor.columnDefinitions.map(({ target }) => target)

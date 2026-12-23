@@ -5,6 +5,7 @@ import * as fs from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { stringify } from 'csv-stringify'
 import { processRawEvents } from './reporting-data-service.js'
+import * as repo from '#/repositories/reporting-processors-repository.js'
 import {
   AGREEMENT_CREATED,
   AGREEMENT_STATUS_CHANGED,
@@ -55,13 +56,19 @@ vi.mock('csv-stringify', () => ({
   }))
 }))
 
+vi.mock('#/repositories/reporting-processors-repository.js', () => ({
+  getAllReportingProcessors: vi.fn().mockResolvedValue([])
+}))
+
 describe('reporting-data-service', () => {
   let mockLogger
   let mockS3Client
   let mockMetrics
+  const mockDb = { collection: vi.fn() }
 
   beforeEach(() => {
     vi.clearAllMocks()
+    repo.getAllReportingProcessors.mockResolvedValue([])
     mockLogger = {
       info: vi.fn(),
       error: vi.fn(),
@@ -137,13 +144,13 @@ describe('reporting-data-service', () => {
         }
       })
 
-    const tempDir = await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    const tempDir = await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     expect(tempDir).toBe('/tmp/reporting-data-123')
     expect(fsPromises.mkdtemp).toHaveBeenCalled()
-    expect(stringify).toHaveBeenCalledTimes(8)
-    expect(fs.createWriteStream).toHaveBeenCalledTimes(8)
-    expect(pipeline).toHaveBeenCalledTimes(8)
+    expect(stringify).toHaveBeenCalledTimes(7)
+    expect(fs.createWriteStream).toHaveBeenCalledTimes(7)
+    expect(pipeline).toHaveBeenCalledTimes(7)
     expect(mockS3Client.send).toHaveBeenCalledTimes(2)
 
     // Check if agreement was written
@@ -218,7 +225,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     const parcelsStringifierIndex = vi
       .mocked(stringify)
@@ -275,7 +282,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     const agreementStringifier = vi
       .mocked(stringify)
@@ -319,7 +326,7 @@ describe('reporting-data-service', () => {
       }
     })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     const optionDataStringifier = vi
       .mocked(stringify)
@@ -355,7 +362,7 @@ describe('reporting-data-service', () => {
       }
     })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     const transactionalStringifier = vi
       .mocked(stringify)
@@ -408,7 +415,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     const agreementStringifier = vi
       .mocked(stringify)
@@ -464,7 +471,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     const agreementStringifier = vi
       .mocked(stringify)
@@ -520,7 +527,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     const agreementStringifier = vi
       .mocked(stringify)
@@ -575,7 +582,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     const agreementStringifier = vi
       .mocked(stringify)
@@ -596,7 +603,7 @@ describe('reporting-data-service', () => {
     const mockFiles = [{ Key: 'bad.json' }]
     mockS3Client.send.mockRejectedValue(new Error('S3 Error'))
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     expect(mockLogger.error).toHaveBeenCalledWith(new Error('S3 Error'), 'Failed to process individual file - bad.json')
   })
@@ -605,7 +612,7 @@ describe('reporting-data-service', () => {
     const error = new Error('Major failure')
     fsPromises.mkdtemp.mockRejectedValueOnce(error)
 
-    await expect(processRawEvents(mockS3Client, [], mockLogger)).rejects.toThrow('Major failure')
+    await expect(processRawEvents(mockS3Client, [], mockLogger, mockMetrics, mockDb)).rejects.toThrow('Major failure')
     expect(mockLogger.error).toHaveBeenCalledWith(error, 'Error generating CSV files')
     // rm not called because tempDir was never set
     expect(fsPromises.rm).not.toHaveBeenCalled()
@@ -625,7 +632,7 @@ describe('reporting-data-service', () => {
       }
     })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     expect(mockLogger.error).toHaveBeenCalledWith(
       new Error('Unknown event type: UNKNOWN_EVENT'),
@@ -638,7 +645,9 @@ describe('reporting-data-service', () => {
     vi.mocked(pipeline).mockRejectedValueOnce(pipelineError)
     fsPromises.rm.mockResolvedValueOnce()
 
-    await expect(processRawEvents(mockS3Client, [{ Key: 'any.json' }], mockLogger)).rejects.toThrow('Pipeline failure')
+    await expect(
+      processRawEvents(mockS3Client, [{ Key: 'any.json' }], mockLogger, mockMetrics, mockDb)
+    ).rejects.toThrow('Pipeline failure')
     expect(fsPromises.rm).toHaveBeenCalledWith('/tmp/reporting-data-123', { recursive: true, force: true })
     expect(mockLogger.info).toHaveBeenCalledWith(
       { tempDir: '/tmp/reporting-data-123' },
@@ -652,7 +661,9 @@ describe('reporting-data-service', () => {
     vi.mocked(pipeline).mockRejectedValueOnce(pipelineError)
     fsPromises.rm.mockRejectedValueOnce(rmError)
 
-    await expect(processRawEvents(mockS3Client, [{ Key: 'any.json' }], mockLogger)).rejects.toThrow('Pipeline failure')
+    await expect(
+      processRawEvents(mockS3Client, [{ Key: 'any.json' }], mockLogger, mockMetrics, mockDb)
+    ).rejects.toThrow('Pipeline failure')
     expect(mockLogger.error).toHaveBeenCalledWith(rmError, 'Failed to clean up temporary directory after error')
   })
 
@@ -720,7 +731,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     const optionDataStringifier = vi
       .mocked(stringify)
@@ -775,7 +786,7 @@ describe('reporting-data-service', () => {
       }
     })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     const optionDataStringifier = vi
       .mocked(stringify)
@@ -827,7 +838,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     const optionDataStringifier = vi
       .mocked(stringify)
@@ -904,7 +915,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     const optionDataStringifier = vi
       .mocked(stringify)
@@ -982,7 +993,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     const optionDataStringifier = vi
       .mocked(stringify)
@@ -1085,7 +1096,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-    await processRawEvents(mockS3Client, mockFiles, mockLogger)
+    await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
     const optionDataStringifier = vi
       .mocked(stringify)
@@ -1128,7 +1139,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       const optionDataStringifier = vi
         .mocked(stringify)
@@ -1208,7 +1219,7 @@ describe('reporting-data-service', () => {
           }
         })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       const optionDataStringifier = vi
         .mocked(stringify)
@@ -1261,7 +1272,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       const optionDataStringifier = vi
         .mocked(stringify)
@@ -1312,7 +1323,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       const optionDataStringifier = vi
         .mocked(stringify)
@@ -1363,7 +1374,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       const optionDataStringifier = vi
         .mocked(stringify)
@@ -1424,7 +1435,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       expect(mockMetrics.counter).toHaveBeenCalledTimes(2)
       expect(mockMetrics.counter).toHaveBeenCalledWith('auto-populated-option-year')
@@ -1484,7 +1495,7 @@ describe('reporting-data-service', () => {
           }
         })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       const agreementStringifier = vi
         .mocked(stringify)
@@ -1523,7 +1534,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       const agreementStringifier = vi
         .mocked(stringify)
@@ -1577,7 +1588,7 @@ describe('reporting-data-service', () => {
           }
         })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       const agreementStringifier = vi
         .mocked(stringify)
@@ -1612,7 +1623,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       const transactionalStringifier = vi
         .mocked(stringify)
@@ -1696,7 +1707,7 @@ describe('reporting-data-service', () => {
           }
         })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       const agreementStringifier = vi
         .mocked(stringify)
@@ -1744,7 +1755,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       const claimsStringifierIndex = vi
         .mocked(stringify)
@@ -1819,7 +1830,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       const transactionalStringifierIndex = vi
         .mocked(stringify)
@@ -1855,7 +1866,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       const claimsStringifierIndex = vi
         .mocked(stringify)
@@ -1934,7 +1945,7 @@ describe('reporting-data-service', () => {
           }
         })
 
-      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, mockFiles, mockLogger, mockMetrics, mockDb)
 
       const claimsStringifierIndex = vi
         .mocked(stringify)
@@ -2007,7 +2018,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-      await processRawEvents(mockS3Client, [{ Key: 'wm-status.json' }], mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, [{ Key: 'wm-status.json' }], mockLogger, mockMetrics, mockDb)
 
       const transactionalStringifierIndex = vi
         .mocked(stringify)
@@ -2044,7 +2055,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-      await processRawEvents(mockS3Client, [{ Key: 'sfi-status.json' }], mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, [{ Key: 'sfi-status.json' }], mockLogger, mockMetrics, mockDb)
 
       const transactionalStringifierIndex = vi
         .mocked(stringify)
@@ -2106,7 +2117,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-      await processRawEvents(mockS3Client, [{ Key: 'wm.json' }], mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, [{ Key: 'wm.json' }], mockLogger, mockMetrics, mockDb)
 
       const wmStringifier = vi
         .mocked(stringify)
@@ -2138,7 +2149,7 @@ describe('reporting-data-service', () => {
         }
       })
 
-      await processRawEvents(mockS3Client, [{ Key: 'sfi.json' }], mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, [{ Key: 'sfi.json' }], mockLogger, mockMetrics, mockDb)
 
       // Get the water-management applications stringifier (6th call, index 5)
       const wmStringifier = vi.mocked(stringify).mock.results[5].value
@@ -2178,7 +2189,13 @@ describe('reporting-data-service', () => {
         })
       }
 
-      await processRawEvents(mockS3Client, [{ Key: 'batch1.json' }, { Key: 'batch2.json' }], mockLogger, mockMetrics)
+      await processRawEvents(
+        mockS3Client,
+        [{ Key: 'batch1.json' }, { Key: 'batch2.json' }],
+        mockLogger,
+        mockMetrics,
+        mockDb
+      )
 
       // Get the unsubmitted-applications stringifier (7th call, index 6)
       const unsubmittedStringifier = vi.mocked(stringify).mock.results[6].value
@@ -2195,7 +2212,448 @@ describe('reporting-data-service', () => {
   })
 
   describe('customProcessors', () => {
+    const customProcessors = [
+      {
+        name: 'water-management-applications',
+        eventType: APPLICATION_CREATED,
+        eventFilterField: 'applicationType',
+        eventFilterValues: ['water-management'],
+        columnDefinitions: [
+          {
+            target: 'ApplicationId',
+            source: 'applicationId'
+          },
+          {
+            target: 'ReceiptDate',
+            source: 'applicationReceiptDate',
+            transform: 'handleOptionalAnswerColumn'
+          },
+          {
+            target: 'SBI',
+            source: 'sbi',
+            transform: 'handleOptionalAnswerColumn'
+          },
+          {
+            target: 'BusinessName',
+            source: 'name',
+            transform: 'handleBusinessNameColumn'
+          },
+          {
+            target: 'ApplicantFullName',
+            source: 'applicantName',
+            transform: 'handleOptionalAnswerColumn'
+          },
+          {
+            target: 'CRN',
+            source: 'crn',
+            transform: 'handleOptionalAnswerColumn'
+          },
+          {
+            target: 'businessDetailsUpToDate',
+            source: 'businessDetailsUpToDate',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'yourLegalStatus',
+            source: 'yourLegalStatus',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'companyNumber',
+            source: 'companyNumber',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'charityNumber',
+            source: 'charityNumber',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'sectorsIrrigated',
+            source: 'sectorsIrrigated',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'projectLocated__easting',
+            source: 'projectLocated__easting',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'projectLocated__northing',
+            source: 'projectLocated__northing',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'projectLocatedDescription',
+            source: 'projectLocatedDescription',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'confirmCorrectLocationSelected',
+            source: 'confirmCorrectLocationSelected',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'workStartedYet',
+            source: 'workStartedYet',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'eligibleOrganisation',
+            source: 'eligibleOrganisation',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'organisationType',
+            source: 'organisationType',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'businessesUsingWater',
+            source: 'businessesUsingWater',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'whereWaterWillComeFrom',
+            source: 'whereWaterWillComeFrom',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'havePlanningPermission',
+            source: 'havePlanningPermission',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'planningPermissionReferenceNumber',
+            source: 'planningPermissionReferenceNumber',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'confirmWillGetPlanningPermission',
+            source: 'confirmWillGetPlanningPermission',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'haveAbstractionLicence',
+            source: 'haveAbstractionLicence',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'abstractionLicenceConsentNumber',
+            source: 'abstractionLicenceConsentNumber',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'confirmWillGetAbstractionLicence',
+            source: 'confirmWillGetAbstractionLicence',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'confirmWantToContinueOnScorePage',
+            source: 'confirmWantToContinueOnScorePage',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'confirmConsultedWithTenants',
+            source: 'confirmConsultedWithTenants',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'confirmHaveTenancyAgreement',
+            source: 'confirmHaveTenancyAgreement',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'confirmHaveAgreements',
+            source: 'confirmHaveAgreements',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'expectedProjectStartDate__month',
+            source: 'expectedProjectStartDate__month',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'expectedProjectStartDate__year',
+            source: 'expectedProjectStartDate__year',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'itemsPlanningToInstall',
+            source: 'itemsPlanningToInstall',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'moreThanOneReservoir',
+            source: 'moreThanOneReservoir',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'understandNoGuaranteedSuccessOnEstimatedCostPage',
+            source: 'understandNoGuaranteedSuccessOnEstimatedCostPage',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'acceptTermsAndConditionsOnSubmitApplicationPage',
+            source: 'acceptTermsAndConditionsOnSubmitApplicationPage',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'detailsConfirmedAt',
+            source: 'detailsConfirmedAt',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'totalScore',
+            source: 'totalScore',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'sectorScore',
+            source: 'sectorScore',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'scarcityScore',
+            source: 'scarcityScore',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'collaborationScore',
+            source: 'collaborationScore',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'planningAbstractionScore',
+            source: 'planningAbstractionScore',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir1Name',
+            source: 'reservoir1Name',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir1Type',
+            source: 'reservoir1Type',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir1Size',
+            source: 'reservoir1Size',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir1HighCostPerUnit',
+            source: 'reservoir1HighCostPerUnit',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir1LowCostPerUnit',
+            source: 'reservoir1LowCostPerUnit',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir1Cost',
+            source: 'reservoir1Cost',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir2Name',
+            source: 'reservoir2Name',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir2Type',
+            source: 'reservoir2Type',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir2Size',
+            source: 'reservoir2Size',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir2HighCostPerUnit',
+            source: 'reservoir2HighCostPerUnit',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir2LowCostPerUnit',
+            source: 'reservoir2LowCostPerUnit',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir2Cost',
+            source: 'reservoir2Cost',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir3Name',
+            source: 'reservoir3Name',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir3Type',
+            source: 'reservoir3Type',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir3Size',
+            source: 'reservoir3Size',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir3HighCostPerUnit',
+            source: 'reservoir3HighCostPerUnit',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir3LowCostPerUnit',
+            source: 'reservoir3LowCostPerUnit',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir3Cost',
+            source: 'reservoir3Cost',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir4Name',
+            source: 'reservoir4Name',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir4Type',
+            source: 'reservoir4Type',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir4Size',
+            source: 'reservoir4Size',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir4HighCostPerUnit',
+            source: 'reservoir4HighCostPerUnit',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir4LowCostPerUnit',
+            source: 'reservoir4LowCostPerUnit',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir4Cost',
+            source: 'reservoir4Cost',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir5Name',
+            source: 'reservoir5Name',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir5Type',
+            source: 'reservoir5Type',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir5Size',
+            source: 'reservoir5Size',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir5HighCostPerUnit',
+            source: 'reservoir5HighCostPerUnit',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir5LowCostPerUnit',
+            source: 'reservoir5LowCostPerUnit',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoir5Cost',
+            source: 'reservoir5Cost',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'reservoirCost',
+            source: 'reservoirCost',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'waterStorageCapacity',
+            source: 'waterStorageCapacity',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'waterDistributionLength',
+            source: 'waterDistributionLength',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'distNetworkCostPerUnit',
+            source: 'distNetworkCostPerUnit',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'waterDistributionNetworkCost',
+            source: 'waterDistributionNetworkCost',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'tanksCostPerUnit',
+            source: 'tanksCostPerUnit',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'waterTanksCost',
+            source: 'waterTanksCost',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'totalEstimatedCost',
+            source: 'totalEstimatedCost',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'estimatedMaxGrantBeforeReduction',
+            source: 'estimatedMaxGrantBeforeReduction',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'estimatedMaxGrant',
+            source: 'estimatedMaxGrant',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'minGrantReached',
+            source: 'minGrantReached',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'maxGrantReached',
+            source: 'maxGrantReached',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'guidanceRead',
+            source: 'guidanceRead',
+            transform: 'handleOtherColumns'
+          },
+          {
+            target: 'applicationConfirmation',
+            source: 'applicationConfirmation',
+            transform: 'handleOtherColumns'
+          }
+        ]
+      }
+    ]
+
     it('should process custom processors and write to custom CSV files', async () => {
+      repo.getAllReportingProcessors.mockResolvedValue(customProcessors)
       const eventData = {
         eventType: APPLICATION_CREATED,
         applicationType: 'water-management',
@@ -2296,14 +2754,13 @@ describe('reporting-data-service', () => {
           applicationConfirmation: 'Confirmed'
         }
       }
-
       mockS3Client.send.mockResolvedValue({
         Body: {
           transformToString: vi.fn().mockResolvedValue(JSON.stringify({ eventData }))
         }
       })
 
-      await processRawEvents(mockS3Client, [{ Key: 'custom.json' }], mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, [{ Key: 'custom.json' }], mockLogger, mockMetrics, mockDb)
 
       // this will match on the bespoke processor output for now,
       // will still pass when it matches on the custom processor in the next commit
@@ -2405,19 +2862,19 @@ describe('reporting-data-service', () => {
     })
 
     it('should filter events for custom processors if filter values do not match', async () => {
+      repo.getAllReportingProcessors.mockResolvedValue(customProcessors)
       const eventData = {
         eventType: APPLICATION_CREATED,
         applicationType: 'other-type',
         applicationId: 'water-456'
       }
-
       mockS3Client.send.mockResolvedValue({
         Body: {
           transformToString: vi.fn().mockResolvedValue(JSON.stringify({ eventData }))
         }
       })
 
-      await processRawEvents(mockS3Client, [{ Key: 'custom-filtered.json' }], mockLogger, mockMetrics)
+      await processRawEvents(mockS3Client, [{ Key: 'custom-filtered.json' }], mockLogger, mockMetrics, mockDb)
 
       const stringifierInstances = vi.mocked(stringify).mock.results.map((r) => r.value)
       const wm2Stringifier = stringifierInstances.find((s) =>

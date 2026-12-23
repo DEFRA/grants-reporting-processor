@@ -2,14 +2,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   storeReportingProcessorsDocument,
   deleteReportingProcessorsDocument,
-  getReportingProcessorsDocument
+  getReportingProcessorsDocument,
+  getAllReportingProcessors
 } from './reporting-processors-repository.js'
 
 describe('reporting-processors-repository', () => {
   const mockCollection = {
     replaceOne: vi.fn(),
     deleteOne: vi.fn(),
-    findOne: vi.fn()
+    findOne: vi.fn(),
+    find: vi.fn()
   }
   const mockDb = {
     collection: vi.fn().mockReturnValue(mockCollection)
@@ -17,6 +19,35 @@ describe('reporting-processors-repository', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  describe('getAllReportingProcessors', () => {
+    it('should return a flat array of processors from all documents', async () => {
+      const mockDocs = [
+        { grant: 'grant1', processors: [{ name: 'proc1' }, { name: 'proc2' }] },
+        { grant: 'grant2', processors: [{ name: 'proc3' }] },
+        { grant: 'grant3', processors: [] }
+      ]
+      mockCollection.find.mockReturnValueOnce({
+        toArray: vi.fn().mockResolvedValueOnce(mockDocs)
+      })
+
+      const result = await getAllReportingProcessors(mockDb)
+
+      expect(mockDb.collection).toHaveBeenCalledWith('reporting-processors')
+      expect(mockCollection.find).toHaveBeenCalledWith({})
+      expect(result).toEqual([{ name: 'proc1' }, { name: 'proc2' }, { name: 'proc3' }])
+    })
+
+    it('should return an empty array if no documents found', async () => {
+      mockCollection.find.mockReturnValueOnce({
+        toArray: vi.fn().mockResolvedValueOnce([])
+      })
+
+      const result = await getAllReportingProcessors(mockDb)
+
+      expect(result).toEqual([])
+    })
   })
 
   describe('storeReportingProcessorsDocument', () => {
