@@ -173,6 +173,9 @@ export const processRawEvents = async (s3Client, files, logger, metrics, db) => 
     for (const target of Object.values(targets)) {
       target.stringifier.end()
     }
+    for (const customTarget of Object.values(customProcessorTargets)) {
+      customTarget.stringifier.end()
+    }
 
     // Wait for all files to be fully written to disk
     await Promise.all(activeStreams)
