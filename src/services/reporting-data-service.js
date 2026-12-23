@@ -118,19 +118,7 @@ export const processRawEvents = async (s3Client, files, logger, metrics, db) => 
       activeStreams.push(streamPipeline)
     }
 
-    const customProcessors = await getAllReportingProcessors(db)
-    const customProcessorTargets = {}
-    for (const customProcessor of customProcessors) {
-      const columns = customProcessor.columnDefinitions.map(({ target }) => target)
-      const stringifier = stringify({ header: true, columns })
-      const fileName = createCsvFilename(customProcessor.name)
-      const filePath = join(tempDir, fileName)
-      const writeStream = createWriteStream(filePath)
-      const streamPipeline = pipeline(stringifier, writeStream)
-
-      customProcessorTargets[customProcessor.name] = { stringifier, streamPipeline, ...customProcessor }
-      activeStreams.push(streamPipeline)
-    }
+    const customProcessorTargets = await initialiseCustomProcessors(db, tempDir, activeStreams)
 
     for (const file of files) {
       try {
@@ -159,21 +147,7 @@ export const processRawEvents = async (s3Client, files, logger, metrics, db) => 
         })
 
         // custom report processing of event
-        for (const customProcessorTarget of Object.values(customProcessorTargets)) {
-          if (customProcessorTarget.eventType === eventData.eventType) {
-            const { eventFilterField, eventFilterValues, columnDefinitions } = customProcessorTarget
-
-            if (eventFilterField && !eventFilterValues?.includes(eventData[eventFilterField])) {
-              continue
-            }
-
-            const row = columnDefinitions.map(({ source, transform }) => {
-              const rawValue = eventData[source]
-              return transform ? transforms[transform](source, eventData) : rawValue
-            })
-            customProcessorTarget.stringifier.write(row)
-          }
-        }
+        processEventWithCustomProcessors(customProcessorTargets, eventData)
       } catch (fileError) {
         logger.error(fileError, `Failed to process individual file - ${file.Key}`)
       }
@@ -438,5 +412,40 @@ const writeApplicationCreatedEvent = ({ targets, eventData }) => {
   if (eventData.applicationType === 'water-management') {
     const row = processWaterManagementApplication(eventData)
     targets['water-management-applications-old'].stringifier.write(row)
+  }
+}
+
+const initialiseCustomProcessors = async (db, tempDir, activeStreams) => {
+  const customProcessors = await getAllReportingProcessors(db)
+  const customProcessorTargets = {}
+  for (const customProcessor of customProcessors) {
+    const columns = customProcessor.columnDefinitions.map(({ target }) => target)
+    const stringifier = stringify({ header: true, columns })
+    const fileName = createCsvFilename(customProcessor.name)
+    const filePath = join(tempDir, fileName)
+    const writeStream = createWriteStream(filePath)
+    const streamPipeline = pipeline(stringifier, writeStream)
+
+    customProcessorTargets[customProcessor.name] = { stringifier, streamPipeline, ...customProcessor }
+    activeStreams.push(streamPipeline)
+  }
+  return customProcessorTargets
+}
+
+const processEventWithCustomProcessors = (customProcessorTargets, eventData) => {
+  for (const customProcessorTarget of Object.values(customProcessorTargets)) {
+    if (customProcessorTarget.eventType === eventData.eventType) {
+      const { eventFilterField, eventFilterValues, columnDefinitions } = customProcessorTarget
+
+      if (eventFilterField && !eventFilterValues?.includes(eventData[eventFilterField])) {
+        continue
+      }
+
+      const row = columnDefinitions.map(({ source, transform }) => {
+        const rawValue = eventData[source]
+        return transform ? transforms[transform](source, eventData) : rawValue
+      })
+      customProcessorTarget.stringifier.write(row)
+    }
   }
 }
