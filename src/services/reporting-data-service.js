@@ -17,8 +17,6 @@ import {
 import { EVENT_PROCESSED, trackEvent } from '#/common/helpers/logging/logger.js'
 import { valueOrEmptyString } from '#/common/helpers/utils.js'
 import {
-  WATER_MANAGEMENT_COLUMNS,
-  processWaterManagementApplication,
   handleOtherColumns,
   handleOptionalAnswerColumn,
   handleBusinessNameColumn
@@ -56,7 +54,6 @@ const CSV_FILES = {
   ],
   transactional: ['Reference', 'Status', 'Event_dt', 'User_id'],
   parcels: ['Agreement_ID', 'Parcel_reference'],
-  'water-management-applications-old': WATER_MANAGEMENT_COLUMNS,
   'unsubmitted-applications': UNSUBMITTED_APPLICATIONS_COLUMNS
 }
 
@@ -244,10 +241,6 @@ const writeOrHoldBackRow = ({
       reference: `agreementId: ${eventData.agreementId}, claimId: ${eventData.claimId}`
     })
   } else if (eventData.eventType === APPLICATION_CREATED) {
-    writeApplicationCreatedEvent({
-      targets,
-      eventData
-    })
     trackEvent(logger, EVENT_PROCESSED, APPLICATION_CREATED, {
       reference: `applicationId: ${eventData.applicationId}, type: ${eventData.applicationType}`
     })
@@ -409,13 +402,6 @@ const writeClaimSubmittedEvent = (targets, eventData) => {
     valueOrEmptyString(eventData.claimPaidDate), //currently this will always be blank
     valueOrEmptyString(eventData.claimValue)
   ])
-}
-
-const writeApplicationCreatedEvent = ({ targets, eventData }) => {
-  if (eventData.applicationType === 'water-management') {
-    const row = processWaterManagementApplication(eventData)
-    targets['water-management-applications-old'].stringifier.write(row)
-  }
 }
 
 const initialiseCustomProcessors = async (db, tempDir, activeStreams) => {
