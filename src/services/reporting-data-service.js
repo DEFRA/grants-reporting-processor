@@ -55,7 +55,7 @@ const CSV_FILES = {
   ],
   transactional: ['Reference', 'Status', 'Event_dt', 'User_id'],
   parcels: ['Agreement_ID', 'Parcel_reference'],
-  'water-management-applications': WATER_MANAGEMENT_COLUMNS,
+  'water-management-applications-old': WATER_MANAGEMENT_COLUMNS,
   'unsubmitted-applications': UNSUBMITTED_APPLICATIONS_COLUMNS
 }
 
@@ -120,12 +120,12 @@ export const processRawEvents = async (s3Client, files, logger, metrics) => {
     for (const customProcessor of customProcessors) {
       const columns = customProcessor.columnDefinitions.map(({ target }) => target)
       const stringifier = stringify({ header: true, columns })
-      const fileName = createCsvFilename(customProcessor.filePrefix)
+      const fileName = createCsvFilename(customProcessor.name)
       const filePath = join(tempDir, fileName)
       const writeStream = createWriteStream(filePath)
       const streamPipeline = pipeline(stringifier, writeStream)
 
-      customProcessorTargets[customProcessor.filePrefix] = { stringifier, streamPipeline, ...customProcessor }
+      customProcessorTargets[customProcessor.name] = { stringifier, streamPipeline, ...customProcessor }
       activeStreams.push(streamPipeline)
     }
 
@@ -434,6 +434,6 @@ const writeClaimSubmittedEvent = (targets, eventData) => {
 const writeApplicationCreatedEvent = ({ targets, eventData }) => {
   if (eventData.applicationType === 'water-management') {
     const row = processWaterManagementApplication(eventData)
-    targets['water-management-applications'].stringifier.write(row)
+    targets['water-management-applications-old'].stringifier.write(row)
   }
 }

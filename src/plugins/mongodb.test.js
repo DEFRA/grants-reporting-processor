@@ -43,5 +43,39 @@ describe('#mongoDb', () => {
 
       expect(closeSpy).toHaveBeenCalledWith(true)
     })
+
+    test('Should log error if client.close fails', async () => {
+      const { mongoDb } = await import('./mongodb.js')
+      const mockClient = {
+        db: vi.fn().mockReturnValue({
+          collection: vi.fn().mockReturnValue({
+            createIndex: vi.fn().mockResolvedValue()
+          })
+        }),
+        close: vi.fn().mockRejectedValue(new Error('Close error'))
+      }
+      vi.spyOn(MongoClient, 'connect').mockResolvedValue(mockClient)
+
+      const mockServer = {
+        logger: {
+          info: vi.fn(),
+          error: vi.fn()
+        },
+        decorate: vi.fn(),
+        events: {
+          on: vi.fn()
+        }
+      }
+
+      await mongoDb.plugin.register(mockServer, {
+        mongoUrl: 'mongodb://localhost:27017',
+        databaseName: 'test'
+      })
+
+      const stopCallback = mockServer.events.on.mock.calls.find((call) => call[0] === 'stop')[1]
+      await stopCallback()
+
+      expect(mockServer.logger.error).toHaveBeenCalledWith(expect.any(Error), 'failed to close mongo client')
+    })
   })
 })

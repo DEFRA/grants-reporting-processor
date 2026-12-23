@@ -19,7 +19,7 @@ export const wrapValueWithComma = (value) => {
 // Will read from datastore once happy with CSV output
 export const customProcessors = [
   {
-    filePrefix: 'water-management-applications2',
+    name: 'water-management-applications',
     eventType: APPLICATION_CREATED,
     eventFilterField: 'applicationType',
     eventFilterValues: ['water-management'],

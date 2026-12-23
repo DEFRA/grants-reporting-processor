@@ -26,4 +26,17 @@ describe('sharepoint plugin', () => {
   it('should decorate server with sharepoint service', () => {
     expect(server.sharepoint).toBeDefined()
   })
+
+  it('should decorate request with sharepoint service', async () => {
+    server.route({
+      method: 'GET',
+      path: '/',
+      handler: (request) => {
+        expect(request.sharepoint).toBeDefined()
+        return 'ok'
+      }
+    })
+    const res = await server.inject('/')
+    expect(res.statusCode).toBe(200)
+  })
 })
