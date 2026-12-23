@@ -15,7 +15,6 @@ import {
   UNSUBMITTED_APPLICATIONS
 } from '@defra/grants-reporting-publisher/constants'
 import { trackEvent } from '#/common/helpers/logging/logger.js'
-import { WATER_MANAGEMENT_COLUMNS } from './water-management-processor.js'
 
 vi.mock('#/common/helpers/logging/logger.js', () => ({
   EVENT_PROCESSED: 'event-processed',
@@ -148,9 +147,9 @@ describe('reporting-data-service', () => {
 
     expect(tempDir).toBe('/tmp/reporting-data-123')
     expect(fsPromises.mkdtemp).toHaveBeenCalled()
-    expect(stringify).toHaveBeenCalledTimes(7)
-    expect(fs.createWriteStream).toHaveBeenCalledTimes(7)
-    expect(pipeline).toHaveBeenCalledTimes(7)
+    expect(stringify).toHaveBeenCalledTimes(6)
+    expect(fs.createWriteStream).toHaveBeenCalledTimes(6)
+    expect(pipeline).toHaveBeenCalledTimes(6)
     expect(mockS3Client.send).toHaveBeenCalledTimes(2)
 
     // Check if agreement was written
@@ -2074,67 +2073,7 @@ describe('reporting-data-service', () => {
   })
 
   describe('APPLICATION_CREATED', () => {
-    it('should process water-management application events and write to CSV', async () => {
-      const waterManagementEvent = {
-        eventData: {
-          eventType: APPLICATION_CREATED,
-          applicationType: 'water-management',
-          sbi: '800000002',
-          crn: '9000000005',
-          applicationId: 'wmg-6bd-ct2',
-          applicationReceiptDate: '2026-11-24T16:40:49.270Z',
-          applicantName: 'Matilda Test-Stanhope',
-          applicationPayload: {
-            projectLocatedDescription: 'BB7, Ribble Valley',
-            itemsPlanningToInstall: ['RESERVOIR'],
-            reservoirItems: [
-              {
-                reservoirItemWhatTypeOfReservoir: 'clay',
-                reservoirItemHowMuchWater: 62000
-              }
-            ],
-            applicant: {
-              business: {
-                name: 'Test Bracken Edge Farm',
-                address: {
-                  postalCode: 'ZZ20 1ZZ'
-                }
-              }
-            },
-            totalScore: 50,
-            scarcityScore: 25,
-            sectorScore: 20,
-            collaborationScore: 0,
-            planningAbstractionScore: 5,
-            estimatedMaxGrant: 82800
-          }
-        }
-      }
-
-      mockS3Client.send.mockResolvedValueOnce({
-        Body: {
-          transformToString: vi.fn().mockResolvedValue(JSON.stringify(waterManagementEvent))
-        }
-      })
-
-      await processRawEvents(mockS3Client, [{ Key: 'wm.json' }], mockLogger, mockMetrics, mockDb)
-
-      const wmStringifier = vi
-        .mocked(stringify)
-        .mock.results.find((r) => r.value.write.mock.calls.some((c) => c[0][2] === '800000002')).value
-
-      expect(wmStringifier.write).toHaveBeenCalled()
-      const row = wmStringifier.write.mock.calls[0][0]
-      expect(row[0]).toBe('wmg-6bd-ct2')
-      expect(row[2]).toBe('800000002')
-      expect(row.length).toBe(WATER_MANAGEMENT_COLUMNS.length)
-
-      expect(trackEvent).toHaveBeenCalledWith(mockLogger, 'event-processed', APPLICATION_CREATED, {
-        reference: 'applicationId: wmg-6bd-ct2, type: water-management'
-      })
-    })
-
-    it('should track other application events but not write them to water-management CSV', async () => {
+    it('should track other application events but not write them to any standard CSV', async () => {
       const sfiEvent = {
         eventData: {
           eventType: APPLICATION_CREATED,
@@ -2197,8 +2136,8 @@ describe('reporting-data-service', () => {
         mockDb
       )
 
-      // Get the unsubmitted-applications stringifier (7th call, index 6)
-      const unsubmittedStringifier = vi.mocked(stringify).mock.results[6].value
+      // Get the unsubmitted-applications stringifier (6th call, index 5)
+      const unsubmittedStringifier = vi.mocked(stringify).mock.results[5].value
       expect(unsubmittedStringifier.write.mock.calls.map(([row]) => row)).toEqual([
         ['ABC-123', 'woodland', '106284736', '1.2.0', '2026-11-02T09:14:22.000Z', '2026-12-13T16:40:05.000Z'],
         ['DEF-456', 'woodland', '106284736', '1.2.0', '2026-11-02T09:14:22.000Z', '2026-12-13T16:40:05.000Z']
