@@ -41,6 +41,6 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
       - name: Publish Hot Fix
-        uses: DEFRA/cdp-build-action/build-hotfix@acbafdc322870cff64b610e33800df7e269ba2c7 #stable
+        uses: DEFRA/cdp-build-action/build-hotfix@e83560012e928c0161318ab9f7aeaebd9f0d77d1 #stable
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}

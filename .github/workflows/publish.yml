@@ -40,6 +40,6 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
       - name: Build and Publish
-        uses: DEFRA/cdp-build-action/build@acbafdc322870cff64b610e33800df7e269ba2c7 #stable
+        uses: DEFRA/cdp-build-action/build@e83560012e928c0161318ab9f7aeaebd9f0d77d1 #stable
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
